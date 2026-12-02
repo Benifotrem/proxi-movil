@@ -5,7 +5,6 @@
   worker borme-probar --fecha 2026-11-11             prueba el lector con un día (sin tocar ningún lote)
   worker actualizar --excel salida/xxx.xlsx           relee empleados/sector/teléfono rellenados y regenera el Excel
   worker excel [--lote NOMBRE]                        regenera el Excel sin consultar nada
-  worker importar-tes --archivo entrada/campana.xlsx  estado, teléfono y empleados del export de la campaña de TES
   worker webs [--limite 300]                          email y móvil publicados en la web de cada empresa
   worker excluir CIF [--motivo "..."]                 oposición: no vuelve a salir en ningún lote
   worker estado [--lote NOMBRE]
@@ -18,7 +17,7 @@ import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from . import bdns, borme, cif as cifmod, contactos, db, empleados as empmod, entrada, reglas as R, telefonos, tes as tesmod
+from . import bdns, borme, cif as cifmod, contactos, db, empleados as empmod, entrada, reglas as R, telefonos
 from .red import Cliente, ErrorConsulta
 from .zonas import Zonas
 
@@ -106,16 +105,9 @@ def clasificar(f, zonas, hoy):
     b = db.cargar_json(f["bdns"], {}) or {}
     m = db.cargar_json(f["borme"], {}) or {}
     descarte = f["motivo_descarte"] or R.descarte_mercantil(m, hoy)
-    t = db.cargar_json(f["tes"], {}) if "tes" in f.keys() else {}
-    t = t or {}
     seg_est = R.segmento_por_rango(b.get("kit_segmento"))
     web_min, web_max, web_fuente = (f[k] if k in f.keys() else None for k in ("emp_web_min", "emp_web_max", "emp_web_fuente"))
-    if t.get("empleados") is not None:
-        # Plantilla según TES (Telefónica): manda sobre el segmento del Kit Digital y la estimación web.
-        seg_est, emp_est = R.segmento_por_empleados(t["empleados"]), f"{t['empleados']} (TES)"
-        if seg_est == R.S250:
-            seg_est, emp_est = "", f"verificar plantilla ({t['empleados']} según TES)"
-    elif b.get("kit_segmento"):
+    if b.get("kit_segmento"):
         emp_est = f"{b['kit_segmento']} (segmento de su Kit Digital)"
     elif web_min is not None:
         seg_est = R.segmento_por_estimacion(web_min, web_max)
@@ -129,8 +121,7 @@ def clasificar(f, zonas, hoy):
     segmento = R.segmento_por_empleados(emp) if emp is not None else seg_est
     keys = f.keys()
     web, categoria, tel_fuente = (f[k] if k in keys else None for k in ("web", "categoria", "tel_fuente"))
-    web = web or t.get("web")
-    sector_est = R.sector_cnae(t.get("sector")) or R.sector_estimado(f["razon_social"], m.get("objeto"), categoria)
+    sector_est = R.sector_estimado(f["razon_social"], m.get("objeto"), categoria)
     sector = f["sector_conf"] or sector_est
     telefono = f["telefono"] if R.telefono_valido(f["telefono"]) else ""
     prioridad = R.prioridad(descarte, segmento, b.get("kit_urgente"), b.get("ivace"), b.get("camara"), telefono)
@@ -159,19 +150,15 @@ def clasificar(f, zonas, hoy):
         "ivace": b.get("ivace") or 0, "camara": b.get("camara") or 0,
         "solvencia": "SÍ" if (b.get("recientes") or 0) > 0 else "", "n_ayudas": b.get("n_concesiones") or 0,
         "detalle_ayudas": b.get("detalle") or "", "web": web or "", "categoria": categoria or "", "emp_est": emp_est,
-        "actividad": t.get("sector") or categoria or (m.get("objeto") or "")[:140],
+        "actividad": categoria or (m.get("objeto") or "")[:140],
         "tel_fuente": (tel_fuente or "confirmado") if telefono else "",
         "diputacion": b.get("diputacion") or 0, "importe_3a": b.get("importe_3a") or 0, "ultima_organismo": b.get("ultima_organismo"),
         "sector_est": sector_est, "sector_conf": f["sector_conf"] or "", "seg_est": seg_est,
         "emp_conf": emp, "telefono": telefono, "segmento": segmento, "palanca": "—" if descarte else R.palanca(segmento, sector),
         "prioridad": prioridad, "motivo_prioridad": motivo_prio, "descarte": descarte or "", "consulta": consulta,
-        "tes_estado": t.get("estado") or "", "tes_target": t.get("target") or "", "tes_valor": t.get("valor") or "",
-        "tes_ranking": t.get("ranking") or "", "tes_bono": t.get("bono_kd") or "", "tes_visita": t.get("ultima_visita") or "",
-        "tes_cobertura": t.get("cobertura_fibra") or "",
         "email_web": (f["email_web"] if "email_web" in keys else None) or "", "movil_web": (f["movil_web"] if "movil_web" in keys else None) or "",
         "contacto_fuente": (f["contacto_fuente"] if "contacto_fuente" in keys else None) or "",
-        "fuentes": ", ".join(s for s, ok in (("BDNS", f["bdns_estado"] == "ok"), ("BORME", bool(m)), ("TES", bool(t)),
-                                             ("archivo de entrada", True)) if ok),
+        "fuentes": ", ".join(s for s, ok in (("BDNS", f["bdns_estado"] == "ok"), ("BORME", bool(m)), ("archivo de entrada", True)) if ok),
     }
 
 
@@ -181,8 +168,7 @@ def generar_excel(con, lote, hoy=None):
     filas = con.execute("SELECT * FROM empresas WHERE lote = ? ORDER BY fila", (lote,)).fetchall()
     registros = [clasificar(f, zonas, hoy) for f in filas]
     desde, hasta, dias = borme.cobertura(con)
-    campanas = sorted({(db.cargar_json(f["tes"], {}) or {}).get("campana") or "" for f in filas if f["tes"]} - {""})
-    contexto = {"lote": lote, "zonas": zonas.orden, "campana_tes": ", ".join(campanas),
+    contexto = {"lote": lote, "zonas": zonas.orden,
                 "bdns_ok": sum(1 for f in filas if f["bdns_estado"] == "ok"), "bdns_error": sum(1 for f in filas if f["bdns_estado"] == "error"),
                 "borme_cobertura": f"{dias} días publicados entre {desde} y {hasta}" if dias else "sin índice (estado y antigüedad sin dato)"}
     from .excel import generar
@@ -317,15 +303,13 @@ def buscar_empleados(con, lote, limite, cliente=None, hoy=None, clave=None):
 
 
 def buscar_contactos(con, lote, limite, cliente=None, hoy=None, reintentar=False):
-    """Email y móvil publicados en la web de las empresas que se van a trabajar: primero las de la campaña TES
-    (En Gestión, Pendiente), luego el resto, por encaje y zona. Sin coste de API: solo la web de cada empresa."""
+    """Email y móvil publicados en la web de las empresas que encajan, por encaje y zona.
+    Sin coste de API: solo la web de cada empresa."""
     hoy = hoy or date.today()
     if reintentar:
         con.execute("UPDATE empresas SET contacto_estado=NULL WHERE lote=? AND contacto_estado='error'", (lote,))
         con.commit()
-    candidatas = [(f, x) for f, x in _candidatas(con, lote, hoy, "contacto_estado IS NULL")
-                  if x["web"] and x["tes_estado"] not in tesmod.NO_TRABAJAR]
-    candidatas.sort(key=lambda c: tesmod.ORDEN.get(c[1]["tes_estado"], 2))  # estable: dentro, por encaje y zona
+    candidatas = [(f, x) for f, x in _candidatas(con, lote, hoy, "contacto_estado IS NULL") if x["web"]]
     if cliente is None:
         from .red import forzar_ipv4
         forzar_ipv4()
@@ -384,29 +368,6 @@ def importar_telefonos(con, lote, ruta, hoja=None):
     return n
 
 
-def importar_tes(con, lote, ruta):
-    """Export de la campaña de TES: estado del target, teléfono, empleados, web y datos comerciales de cada CIF.
-    El teléfono de TES sustituye al de Google, pero no al de tu archivo ni al confirmado en el Excel.
-    Cada importación sustituye a la anterior (un CIF que ya no está en el export queda fuera de la campaña)."""
-    campana, datos = tesmod.leer(ruta)
-    en_lote = {r[0] for r in con.execute("SELECT cif FROM empresas WHERE lote=?", (lote,))}
-    con.execute("UPDATE empresas SET tes=NULL WHERE lote=?", (lote,))
-    res = {"campana": campana, "targets": len(datos), "en_lote": 0, "fuera_lote": 0, "telefonos": 0, "empleados": 0}
-    for cif, d in datos.items():
-        if cif not in en_lote:
-            res["fuera_lote"] += 1
-            continue
-        res["en_lote"] += 1
-        res["empleados"] += d["empleados"] is not None
-        con.execute("UPDATE empresas SET tes=? WHERE lote=? AND cif=?", (json.dumps(d, ensure_ascii=False), lote, cif))
-        if d["telefono"]:
-            res["telefonos"] += con.execute(
-                "UPDATE empresas SET telefono=?, tel_fuente='TES', tel_estado='importado' WHERE lote=? AND cif=? "
-                "AND (telefono IS NULL OR tel_fuente LIKE 'Google%' OR tel_fuente='TES')", (d["telefono"], lote, cif)).rowcount
-    con.commit()
-    return res
-
-
 def excluir(con, cif, motivo):
     cif = cifmod.normalizar(cif)
     con.execute("INSERT OR REPLACE INTO exclusiones VALUES (?, ?, ?)", (cif, motivo, date.today().isoformat()))
@@ -455,9 +416,6 @@ def main(argv=None):
     a = sub.add_parser("importar-telefonos")
     a.add_argument("--archivo", required=True)
     a.add_argument("--hoja")
-    a.add_argument("--lote")
-    a = sub.add_parser("importar-tes")
-    a.add_argument("--archivo", required=True)
     a.add_argument("--lote")
     a = sub.add_parser("webs")
     a.add_argument("--lote")
@@ -529,22 +487,6 @@ def main(argv=None):
     elif args.cmd == "importar-telefonos":
         lote = args.lote or ultimo_lote(con)
         log.info("Teléfonos importados en el lote %s: %d", lote, importar_telefonos(con, lote, args.archivo, args.hoja))
-        generar_excel(con, lote)
-    elif args.cmd == "importar-tes":
-        lote = args.lote or ultimo_lote(con)
-        try:
-            r = importar_tes(con, lote, args.archivo)
-        except ValueError as e:
-            raise SystemExit(f"No se pudo leer {args.archivo}: {e}") from None
-        log.info("Campaña %s: %d targets; %d en el lote %s (%d con empleados, %d teléfonos puestos); %d no están en el lote",
-                 r["campana"] or "(sin nombre)", r["targets"], r["en_lote"], lote, r["empleados"], r["telefonos"], r["fuera_lote"])
-        generar_excel(con, lote)
-    elif args.cmd == "webs":
-        lote = args.lote or ultimo_lote(con)
-        try:
-            buscar_contactos(con, lote, args.limite, reintentar=args.reintentar)
-        except KeyboardInterrupt:
-            log.warning("Interrumpido: lo revisado queda guardado; vuelve a lanzar el mismo comando para seguir.")
         generar_excel(con, lote)
     elif args.cmd == "excluir":
         excluir(con, args.cif, args.motivo)
