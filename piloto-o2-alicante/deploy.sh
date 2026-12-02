@@ -172,7 +172,10 @@ from bs4 import BeautifulSoup
 
 import config as C
 
-OVERPASS = "https://overpass-api.de/api/interpreter"
+# Servidores públicos de Overpass: si uno está saturado (502/504/429) se prueba el siguiente, con reintentos.
+OVERPASS = [u.strip() for u in C.env("OVERPASS_URLS", "https://overpass-api.de/api/interpreter,"
+            "https://overpass.kumi.systems/api/interpreter,https://overpass.private.coffee/api/interpreter,"
+            "https://maps.mail.ru/osm/tools/overpass/api/interpreter").split(",") if u.strip()]
 AMENITY = "restaurant|cafe|bar|pharmacy|dentist|clinic|doctors|veterinary|car_rental|car_wash|fuel|driving_school|language_school|childcare"
 QUERY = f"""[out:json][timeout:600];
 area["ISO3166-2"="ES-A"]->.a;
@@ -209,8 +212,25 @@ def _web(t):
 
 def captar_osm(con):
     C.log.info("Fase 1: consultando OpenStreetMap (provincia de Alicante)…")
-    r = requests.post(OVERPASS, data={"data": QUERY}, headers={"User-Agent": C.AGENTE}, timeout=700)
-    r.raise_for_status()
+    r, ultimo = None, None
+    for ronda in range(3):
+        for url in OVERPASS:
+            try:
+                r = requests.post(url, data={"data": QUERY}, headers={"User-Agent": C.AGENTE}, timeout=700)
+                if r.status_code == 200 and r.headers.get("Content-Type", "").startswith("application/json"):
+                    break
+                ultimo = f"{url.split('/')[2]}: HTTP {r.status_code}"
+            except requests.RequestException as e:
+                ultimo = f"{url.split('/')[2]}: {type(e).__name__}"
+            C.log.warning("  Overpass no disponible (%s); probando otro servidor", ultimo)
+            r = None
+            time.sleep(10)
+        if r is not None:
+            break
+        C.log.info("  Ningún servidor Overpass respondió; nuevo intento en %d s", 60 * (ronda + 1))
+        time.sleep(60 * (ronda + 1))
+    if r is None:
+        raise requests.ConnectionError(f"Overpass no disponible ({ultimo})")
     n = 0
     fecha = C.ahora()
     for e in r.json().get("elements", []):
