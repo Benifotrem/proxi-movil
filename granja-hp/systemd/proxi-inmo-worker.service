@@ -1,0 +1,22 @@
+[Unit]
+Description=Worker inmobiliario (proxi-inmo) por los moviles de la granja
+After=network-online.target proxi-granja-api.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=cesar
+# INMO_API_URL, INMO_TOKEN, INMO_WORKER_ID, INMO_MODEMS (ver /opt/proxi-granja/inmo_worker.py).
+EnvironmentFile=/etc/proxi-granja/inmo.env
+ExecStart=/usr/bin/python3 /opt/proxi-granja/inmo_worker.py
+Restart=always
+RestartSec=30
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+# Cerrojos por movil compartidos con la API (no rotar con visitas en vuelo).
+ReadWritePaths=/var/lib/proxi-granja/locks
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
