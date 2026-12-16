@@ -1,0 +1,142 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "Esquema declarativo de extraccion para portales inmobiliarios. No hardcodear selectores en Python.",
+  "portal": {
+    "id": "sample_portal",
+    "name": "Portal de Ejemplo",
+    "base_url": "https://www.example-portal.com",
+    "rate_limit_seconds": 8,
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/129.0 Safari/537.36"
+  },
+  "search": {
+    "url_template": "{base_url}/search?operation={operation}&type={property_type}&zone={zone_id}&page={page}",
+    "pagination": {
+      "param": "page",
+      "start": 1,
+      "max_pages": 50
+    },
+    "listing_selector": {
+      "css": "article.listing-item",
+      "xpath": "//article[contains(@class, 'listing-item')]"
+    },
+    "next_page_selector": {
+      "css": "a.pagination-next",
+      "xpath": "//a[contains(@class, 'pagination-next')]"
+    }
+  },
+  "listing": {
+    "url_pattern": "^https://www\\.example-portal\\.com/inmueble/\\d+/?$",
+    "fields": {
+      "source_id": {
+        "type": "regex",
+        "pattern": "/inmueble/(\\d+)",
+        "source": "url"
+      },
+      "title": {
+        "css": "h1.listing-title",
+        "xpath": "//h1[contains(@class, 'listing-title')]",
+        "attribute": "text"
+      },
+      "price": {
+        "css": "span.price-value",
+        "xpath": "//span[contains(@class, 'price-value')]",
+        "attribute": "text",
+        "transform": "parse_price"
+      },
+      "currency": {
+        "css": "span.price-currency",
+        "xpath": "//span[contains(@class, 'price-currency')]",
+        "attribute": "text",
+        "default": "EUR"
+      },
+      "address": {
+        "css": "div.location-text",
+        "xpath": "//div[contains(@class, 'location-text')]",
+        "attribute": "text"
+      },
+      "lat": {
+        "css": "div.map-container",
+        "xpath": "//div[contains(@class, 'map-container')]",
+        "attribute": "data-lat",
+        "transform": "parse_float"
+      },
+      "lng": {
+        "css": "div.map-container",
+        "xpath": "//div[contains(@class, 'map-container')]",
+        "attribute": "data-lng",
+        "transform": "parse_float"
+      },
+      "area_m2": {
+        "css": "span.feature-area",
+        "xpath": "//span[contains(@class, 'feature-area')]",
+        "attribute": "text",
+        "transform": "parse_area"
+      },
+      "bedrooms": {
+        "css": "span.feature-bedrooms",
+        "xpath": "//span[contains(@class, 'feature-bedrooms')]",
+        "attribute": "text",
+        "transform": "parse_int"
+      },
+      "bathrooms": {
+        "css": "span.feature-bathrooms",
+        "xpath": "//span[contains(@class, 'feature-bathrooms')]",
+        "attribute": "text",
+        "transform": "parse_int"
+      },
+      "property_type": {
+        "css": "span.property-type",
+        "xpath": "//span[contains(@class, 'property-type')]",
+        "attribute": "text",
+        "mapping": {
+          "piso": "apartment",
+          "apartamento": "apartment",
+          "casa": "house",
+          "chalet": "house",
+          "adosado": "townhouse",
+          "local": "commercial",
+          "terreno": "land",
+          "solar": "land"
+        }
+      },
+      "operation_type": {
+        "css": "span.operation-type",
+        "xpath": "//span[contains(@class, 'operation-type')]",
+        "attribute": "text",
+        "mapping": {
+          "venta": "sale",
+          "alquiler": "rent",
+          "alquiler con opcion a compra": "rent_to_own"
+        }
+      },
+      "description": {
+        "css": "div.listing-description",
+        "xpath": "//div[contains(@class, 'listing-description')]",
+        "attribute": "text"
+      }
+    },
+    "images": {
+      "container_selector": {
+        "css": "div.gallery-container img",
+        "xpath": "//div[contains(@class, 'gallery-container')]//img"
+      },
+      "url_attribute": "src",
+      "fallback_attributes": ["data-src", "data-lazy-src"],
+      "primary_index": 0,
+      "max_images": 20
+    }
+  },
+  "jsonld": {
+    "enabled": true,
+    "types": ["RealEstateListing", "Product", "Place", "Residence"]
+  },
+  "anti_bot": {
+    "challenge_patterns": [
+      "captcha",
+      "challenge",
+      "verify you are human",
+      "access denied"
+    ],
+    "blocked_status_codes": [403, 429, 503]
+  }
+}
