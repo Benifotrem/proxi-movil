@@ -1,0 +1,14 @@
+# Dependencias del HP (granja de proxies moviles)
+# Instalar: pip3 install -r requirements.txt
+
+# --- Dependencias obligatorias (ya disponibles en Python 3.8+) ---
+# urllib, json, socket, subprocess, html.parser, etc. son stdlib
+
+# --- Dependencias opcionales para inmo_worker.py ---
+# pHash de imagenes (mejora matching por imagen)
+Pillow>=10.0.0
+imagehash>=4.3.0
+
+# Parsing HTML avanzado (alternativa a html.parser para selectores complejos)
+beautifulsoup4>=4.12.0
+lxml>=5.0.0
