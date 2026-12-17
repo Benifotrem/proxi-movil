@@ -1,0 +1,233 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "Configuracion de extraccion para Milanuncios (solo categorias inmobiliarias). Selectores CSS/XPath marcados con TODO requieren verificacion manual.",
+  "portal": {
+    "id": "milanuncios",
+    "name": "Milanuncios Inmobiliaria",
+    "base_url": "https://www.milanuncios.com",
+    "rate_limit_seconds": 10,
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Safari/537.36"
+  },
+  "search": {
+    "url_template": "{base_url}/{category}/?fromSearch=1&provincia={province}&cp={postal_code}",
+    "categories": {
+      "apartment_sale": "venta-de-pisos",
+      "apartment_rent": "alquiler-de-pisos",
+      "house_sale": "venta-de-casas",
+      "house_rent": "alquiler-de-casas",
+      "chalet_sale": "venta-de-chalets",
+      "chalet_rent": "alquiler-de-chalets",
+      "commercial": "locales-comerciales",
+      "land": "terrenos",
+      "garage": "garajes",
+      "office": "oficinas",
+      "warehouse": "naves-industriales",
+      "storage": "trasteros"
+    },
+    "allowed_paths": [
+      "/venta-de-viviendas/",
+      "/venta-de-pisos/",
+      "/venta-de-casas/",
+      "/venta-de-chalets/",
+      "/venta-de-apartamentos/",
+      "/venta-de-aticos/",
+      "/venta-de-duplex/",
+      "/venta-de-estudios/",
+      "/venta-de-lofts/",
+      "/alquiler-de-pisos/",
+      "/alquiler-de-casas/",
+      "/alquiler-de-chalets/",
+      "/alquiler-de-apartamentos/",
+      "/alquiler-de-aticos/",
+      "/alquiler-de-duplex/",
+      "/alquiler-de-estudios/",
+      "/alquiler-de-lofts/",
+      "/alquiler-de-habitaciones/",
+      "/inmobiliaria/",
+      "/locales-comerciales/",
+      "/terrenos/",
+      "/parcelas/",
+      "/fincas-rusticas/",
+      "/garajes/",
+      "/naves-industriales/",
+      "/oficinas/",
+      "/trasteros/"
+    ],
+    "pagination": {
+      "param": "pagina",
+      "start": 1,
+      "max_pages": 50
+    },
+    "listing_selector": {
+      "css": "TODO: article.ma-AdCard",
+      "xpath": "TODO: //article[contains(@class, 'ma-AdCard')]"
+    },
+    "listing_url_selector": {
+      "css": "TODO: a.ma-AdCard-titleLink",
+      "attribute": "href"
+    },
+    "next_page_selector": {
+      "css": "TODO: a.ma-Pagination-nextButton",
+      "xpath": "TODO: //a[contains(@class, 'ma-Pagination-nextButton')]"
+    }
+  },
+  "listing": {
+    "url_pattern": "^https://www\\.milanuncios\\.com/.+-\\d+\\.htm",
+    "fields": {
+      "source_id": {
+        "type": "regex",
+        "pattern": "-(\\d+)\\.htm",
+        "source": "url"
+      },
+      "title": {
+        "css": "TODO: h1.ma-AdDetail-title",
+        "xpath": "TODO: //h1[contains(@class, 'ma-AdDetail-title')]",
+        "attribute": "text"
+      },
+      "price": {
+        "css": "TODO: span.ma-AdDetail-price",
+        "xpath": "TODO: //span[contains(@class, 'ma-AdDetail-price')]",
+        "attribute": "text",
+        "transform": "parse_price"
+      },
+      "currency": {
+        "default": "EUR"
+      },
+      "address": {
+        "css": "TODO: span.ma-AdDetail-location",
+        "xpath": "TODO: //span[contains(@class, 'ma-AdDetail-location')]",
+        "attribute": "text"
+      },
+      "city": {
+        "css": "TODO: span.ma-AdDetail-location-city",
+        "xpath": "TODO: //span[contains(@class, 'ma-AdDetail-location-city')]",
+        "attribute": "text"
+      },
+      "province": {
+        "css": "TODO: span.ma-AdDetail-location-province",
+        "xpath": "TODO: //span[contains(@class, 'ma-AdDetail-location-province')]",
+        "attribute": "text"
+      },
+      "postal_code": {
+        "css": "TODO: span.ma-AdDetail-location-cp",
+        "xpath": "TODO: //span[contains(@class, 'ma-AdDetail-location-cp')]",
+        "attribute": "text"
+      },
+      "lat": {
+        "css": "TODO: div.ma-AdDetail-map",
+        "attribute": "data-lat",
+        "transform": "parse_float"
+      },
+      "lng": {
+        "css": "TODO: div.ma-AdDetail-map",
+        "attribute": "data-lng",
+        "transform": "parse_float"
+      },
+      "area_m2": {
+        "css": "TODO: li.ma-AdTag--surface span",
+        "xpath": "TODO: //li[contains(@class, 'ma-AdTag--surface')]//span",
+        "attribute": "text",
+        "transform": "parse_area"
+      },
+      "bedrooms": {
+        "css": "TODO: li.ma-AdTag--rooms span",
+        "xpath": "TODO: //li[contains(@class, 'ma-AdTag--rooms')]//span",
+        "attribute": "text",
+        "transform": "parse_int"
+      },
+      "bathrooms": {
+        "css": "TODO: li.ma-AdTag--bathrooms span",
+        "xpath": "TODO: //li[contains(@class, 'ma-AdTag--bathrooms')]//span",
+        "attribute": "text",
+        "transform": "parse_int"
+      },
+      "property_type": {
+        "type": "regex",
+        "pattern": "/(venta|alquiler)-de-([a-z]+)/",
+        "source": "url",
+        "group": 2,
+        "mapping": {
+          "pisos": "apartment",
+          "apartamentos": "apartment",
+          "aticos": "apartment",
+          "duplex": "apartment",
+          "estudios": "apartment",
+          "lofts": "apartment",
+          "casas": "house",
+          "chalets": "house",
+          "adosados": "house",
+          "viviendas": "apartment",
+          "locales": "commercial",
+          "oficinas": "office",
+          "naves": "commercial",
+          "terrenos": "land",
+          "parcelas": "land",
+          "garajes": "garage",
+          "trasteros": "garage"
+        }
+      },
+      "operation_type": {
+        "type": "regex",
+        "pattern": "/(venta|alquiler)-de-",
+        "source": "url",
+        "mapping": {
+          "venta": "sale",
+          "alquiler": "rent"
+        }
+      },
+      "description": {
+        "css": "TODO: div.ma-AdDetail-description",
+        "xpath": "TODO: //div[contains(@class, 'ma-AdDetail-description')]",
+        "attribute": "text"
+      },
+      "advertiser_name": {
+        "css": "TODO: span.ma-AdvertiserCard-name",
+        "xpath": "TODO: //span[contains(@class, 'ma-AdvertiserCard-name')]",
+        "attribute": "text"
+      },
+      "advertiser_type": {
+        "css": "TODO: span.ma-AdvertiserCard-type",
+        "attribute": "text",
+        "mapping": {
+          "particular": "private",
+          "profesional": "agency",
+          "empresa": "agency",
+          "inmobiliaria": "agency"
+        }
+      },
+      "phone": {
+        "css": "TODO: button.ma-AdDetail-phoneButton",
+        "attribute": "data-phone",
+        "transform": "extract_phone"
+      }
+    },
+    "images": {
+      "container_selector": {
+        "css": "TODO: div.ma-AdDetail-gallery img",
+        "xpath": "TODO: //div[contains(@class, 'ma-AdDetail-gallery')]//img"
+      },
+      "url_attribute": "src",
+      "fallback_attributes": ["data-src", "data-lazy-src", "data-original"],
+      "primary_index": 0,
+      "max_images": 20
+    }
+  },
+  "jsonld": {
+    "enabled": true,
+    "types": ["Product", "Offer", "RealEstateListing"]
+  },
+  "anti_bot": {
+    "challenge_patterns": [
+      "captcha",
+      "challenge",
+      "verify you are human",
+      "access denied",
+      "too many requests",
+      "blocked",
+      "robot",
+      "cloudflare",
+      "javascript is required"
+    ],
+    "blocked_status_codes": [403, 429, 503, 520, 521, 522, 523, 524]
+  }
+}
