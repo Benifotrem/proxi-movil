@@ -1,12 +1,14 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$comment": "Configuracion de extraccion para Milanuncios (solo categorias inmobiliarias). Selectores con fallback=jsonld priorizan datos estructurados.",
+  "$comment": "Configuracion de extraccion para Milanuncios (solo categorias inmobiliarias). Anti-bot activo - requiere bypass.",
   "portal": {
     "id": "milanuncios",
     "name": "Milanuncios Inmobiliaria",
     "base_url": "https://www.milanuncios.com",
     "rate_limit_seconds": 10,
-    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Safari/537.36"
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Safari/537.36",
+    "anti_bot_active": true,
+    "$comment": "Cloudflare/CAPTCHA activo (HTTP 403) - requiere cookies de sesion valida o headless browser con bypass"
   },
   "search": {
     "url_template": "{base_url}/{category}/?fromSearch=1&provincia={province}&cp={postal_code}",
