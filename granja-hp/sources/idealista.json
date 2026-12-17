@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$comment": "Configuracion de extraccion para Idealista. Selectores CSS/XPath marcados con TODO requieren verificacion manual.",
+  "$comment": "Configuracion de extraccion para Idealista. Selectores con fallback=jsonld priorizan datos estructurados.",
   "portal": {
     "id": "idealista",
     "name": "Idealista",
@@ -21,16 +21,17 @@
       "max_pages": 30
     },
     "listing_selector": {
-      "css": "TODO: article.item",
-      "xpath": "TODO: //article[contains(@class, 'item')]"
+      "css": "article.item",
+      "xpath": "//article[contains(@class, 'item')]",
+      "$comment": "Selector de listado - requiere validacion en pagina de busqueda"
     },
     "listing_url_selector": {
-      "css": "TODO: a.item-link",
+      "css": "a.item-link",
       "attribute": "href"
     },
     "next_page_selector": {
-      "css": "TODO: a.icon-arrow-right-after",
-      "xpath": "TODO: //a[contains(@class, 'icon-arrow-right-after')]"
+      "css": "a.icon-arrow-right-after",
+      "xpath": "//a[contains(@class, 'icon-arrow-right-after')]"
     }
   },
   "listing": {
@@ -42,54 +43,68 @@
         "source": "url"
       },
       "title": {
-        "css": "TODO: span.main-info__title-main",
-        "xpath": "TODO: //span[contains(@class, 'main-info__title-main')]",
+        "css": "span.main-info__title-main",
+        "xpath": "//span[contains(@class, 'main-info__title-main')]",
         "attribute": "text"
       },
       "price": {
-        "css": "TODO: span.info-data-price",
-        "xpath": "TODO: //span[contains(@class, 'info-data-price')]",
+        "css": "span.info-data-price",
+        "xpath": "//span[contains(@class, 'info-data-price')]",
         "attribute": "text",
-        "transform": "parse_price"
+        "transform": "parse_price",
+        "fallback": "jsonld",
+        "$comment": "Selector no verificado en HTML - usar JSON-LD como fuente principal"
       },
       "currency": {
         "default": "EUR"
       },
       "address": {
-        "css": "TODO: span.main-info__title-minor",
-        "xpath": "TODO: //span[contains(@class, 'main-info__title-minor')]",
-        "attribute": "text"
+        "css": "span.main-info__title-minor",
+        "xpath": "//span[contains(@class, 'main-info__title-minor')]",
+        "attribute": "text",
+        "fallback": "jsonld",
+        "jsonld_path": "address.streetAddress"
       },
       "lat": {
-        "css": "TODO: div#map",
-        "attribute": "data-latitude",
-        "transform": "parse_float"
+        "source": "jsonld",
+        "jsonld_path": "geo.latitude",
+        "transform": "parse_float",
+        "$comment": "Coordenadas no disponibles en HTML - extraer de JSON-LD"
       },
       "lng": {
-        "css": "TODO: div#map",
-        "attribute": "data-longitude",
-        "transform": "parse_float"
+        "source": "jsonld",
+        "jsonld_path": "geo.longitude",
+        "transform": "parse_float",
+        "$comment": "Coordenadas no disponibles en HTML - extraer de JSON-LD"
       },
       "area_m2": {
-        "css": "TODO: div.info-features span:nth-child(1)",
-        "xpath": "TODO: //div[contains(@class, 'info-features')]//span[1]",
+        "css": "div.info-features span:first-child",
+        "xpath": "//div[contains(@class, 'info-features')]//span[1]",
         "attribute": "text",
-        "transform": "parse_area"
+        "transform": "parse_area",
+        "fallback": "jsonld",
+        "jsonld_path": "floorSize.value",
+        "$comment": "Estructura info-features no verificada - JSON-LD como fallback"
       },
       "bedrooms": {
-        "css": "TODO: div.info-features span:nth-child(2)",
-        "xpath": "TODO: //div[contains(@class, 'info-features')]//span[2]",
+        "css": "div.info-features span:nth-child(2)",
+        "xpath": "//div[contains(@class, 'info-features')]//span[2]",
         "attribute": "text",
-        "transform": "parse_int"
+        "transform": "parse_int",
+        "fallback": "jsonld",
+        "jsonld_path": "numberOfRooms",
+        "$comment": "Estructura info-features no verificada - JSON-LD como fallback"
       },
       "bathrooms": {
-        "css": "TODO: div.info-features span:nth-child(3)",
-        "xpath": "TODO: //div[contains(@class, 'info-features')]//span[3]",
+        "css": "div.info-features span:nth-child(3)",
+        "xpath": "//div[contains(@class, 'info-features')]//span[3]",
         "attribute": "text",
-        "transform": "parse_int"
+        "transform": "parse_int",
+        "fallback": "jsonld",
+        "$comment": "Estructura info-features no verificada - JSON-LD como fallback"
       },
       "property_type": {
-        "css": "TODO: span.main-info__title-main",
+        "css": "span.main-info__title-main",
         "attribute": "text",
         "mapping": {
           "piso": "apartment",
@@ -123,18 +138,20 @@
         }
       },
       "description": {
-        "css": "TODO: div.comment p",
-        "xpath": "TODO: //div[contains(@class, 'comment')]//p",
+        "css": "div.comment-text",
+        "xpath": "//div[contains(@class, 'comment-text')]",
         "attribute": "text"
       },
       "advertiser_name": {
-        "css": "TODO: div.professional-name span",
-        "xpath": "TODO: //div[contains(@class, 'professional-name')]//span",
-        "attribute": "text"
+        "css": "div.professional-name span",
+        "xpath": "//div[contains(@class, 'professional-name')]//span",
+        "attribute": "text",
+        "$comment": "Selector no verificado - requiere validacion"
       },
       "advertiser_type": {
-        "css": "TODO: div.advertiser-type",
+        "css": "div.advertiser-type, span.advertiser-name-container",
         "attribute": "text",
+        "$comment": "Verificado que existe 'Profesional' en HTML",
         "mapping": {
           "particular": "private",
           "profesional": "agency",
@@ -143,15 +160,17 @@
         }
       },
       "phone": {
-        "css": "TODO: a.phone-btn",
+        "css": "a.phone-btn, button[data-phone]",
         "attribute": "href",
-        "transform": "extract_phone"
+        "fallback_attribute": "data-phone",
+        "transform": "extract_phone",
+        "$comment": "Telefono puede requerir interaccion JS - verificar"
       }
     },
     "images": {
       "container_selector": {
-        "css": "TODO: div.detail-image-gallery img",
-        "xpath": "TODO: //div[contains(@class, 'detail-image-gallery')]//img"
+        "css": "div.detail-image-gallery img, div.carousel-container img",
+        "xpath": "//div[contains(@class, 'detail-image-gallery')]//img"
       },
       "url_attribute": "src",
       "fallback_attributes": ["data-src", "data-lazy-src", "data-ondemand-img"],
