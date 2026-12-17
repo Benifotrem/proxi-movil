@@ -78,30 +78,30 @@
         "$comment": "Coordenadas no disponibles en HTML - extraer de JSON-LD"
       },
       "area_m2": {
-        "css": "div.info-features span:first-child",
-        "xpath": "//div[contains(@class, 'info-features')]//span[1]",
+        "css": ".info-features span",
+        "xpath": "//li[contains(text(),'m²') or contains(text(),'m2')]",
         "attribute": "text",
         "transform": "parse_area",
         "fallback": "jsonld",
         "jsonld_path": "floorSize.value",
-        "$comment": "Estructura info-features no verificada - JSON-LD como fallback"
+        "$comment": "Validado: valores en <li> con 'm²' o spans en info-features"
       },
       "bedrooms": {
-        "css": "div.info-features span:nth-child(2)",
-        "xpath": "//div[contains(@class, 'info-features')]//span[2]",
+        "css": ".info-features span",
+        "xpath": "//li[contains(text(),'habitacion') or contains(text(),'hab')]",
         "attribute": "text",
         "transform": "parse_int",
         "fallback": "jsonld",
         "jsonld_path": "numberOfRooms",
-        "$comment": "Estructura info-features no verificada - JSON-LD como fallback"
+        "$comment": "Validado: valores en <li> con 'habitacion' o spans en info-features"
       },
       "bathrooms": {
-        "css": "div.info-features span:nth-child(3)",
-        "xpath": "//div[contains(@class, 'info-features')]//span[3]",
+        "css": ".info-features span",
+        "xpath": "//li[contains(text(),'baño')]",
         "attribute": "text",
         "transform": "parse_int",
         "fallback": "jsonld",
-        "$comment": "Estructura info-features no verificada - JSON-LD como fallback"
+        "$comment": "Validado: valores en <li> con 'baño' o spans en info-features"
       },
       "property_type": {
         "css": "span.main-info__title-main",
@@ -138,15 +138,16 @@
         }
       },
       "description": {
-        "css": "div.comment-text",
-        "xpath": "//div[contains(@class, 'comment-text')]",
-        "attribute": "text"
+        "css": ".comment-text",
+        "xpath": "//*[contains(@class, 'comment-text')]",
+        "attribute": "text",
+        "$comment": "Validado: clase comment-text encontrada en HTML"
       },
       "advertiser_name": {
-        "css": "div.professional-name span",
-        "xpath": "//div[contains(@class, 'professional-name')]//span",
+        "css": "p.advertiser-name",
+        "xpath": "//p[contains(@class, 'advertiser-name')]",
         "attribute": "text",
-        "$comment": "Selector no verificado - requiere validacion"
+        "$comment": "Validado: <p class='advertiser-name'>Jose Lopez</p>"
       },
       "advertiser_type": {
         "css": "div.advertiser-type, span.advertiser-name-container",

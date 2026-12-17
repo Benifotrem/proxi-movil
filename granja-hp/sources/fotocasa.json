@@ -1,12 +1,14 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$comment": "Configuracion de extraccion para Fotocasa. Selectores con fallback=jsonld priorizan datos estructurados.",
+  "$comment": "Configuracion de extraccion para Fotocasa. SPA React - requiere headless browser (Playwright) para extraccion completa.",
   "portal": {
     "id": "fotocasa",
     "name": "Fotocasa",
     "base_url": "https://www.fotocasa.es",
     "rate_limit_seconds": 10,
-    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Safari/537.36"
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Safari/537.36",
+    "requires_js": true,
+    "$comment": "El HTML estatico no contiene listings - todo se carga via JavaScript"
   },
   "search": {
     "url_template": "{base_url}/{operation}/{property_type}/{location}/l",
