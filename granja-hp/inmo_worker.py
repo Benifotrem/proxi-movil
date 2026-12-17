@@ -46,7 +46,7 @@ except ImportError:
     HAS_CAPTURA = False
 
 # Configuracion
-API_URL = os.environ.get("INMO_API_URL", "https://api.proxi-inmo.com/worker").rstrip("/")
+API_URL = os.environ.get("INMO_API_URL", "https://nodecellular.com/worker").rstrip("/")
 TOKEN = os.environ.get("INMO_TOKEN", "")
 WORKER_ID = os.environ.get("INMO_WORKER_ID", "granja-hp-01")
 MODEMS = [m for m in os.environ.get("INMO_MODEMS", "").replace(" ", "").split(",") if m]
