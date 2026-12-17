@@ -1,0 +1,180 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "Configuracion de extraccion para Idealista. Selectores CSS/XPath marcados con TODO requieren verificacion manual.",
+  "portal": {
+    "id": "idealista",
+    "name": "Idealista",
+    "base_url": "https://www.idealista.com",
+    "rate_limit_seconds": 10,
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Safari/537.36"
+  },
+  "search": {
+    "url_template": "{base_url}/{operation}-viviendas/{location}/con-precio-hasta_{max_price},precio-desde_{min_price}/",
+    "url_template_postal": "{base_url}/{operation}-viviendas/{province}/con-codigo-postal_{postal_code}/",
+    "operations": {
+      "sale": "venta",
+      "rent": "alquiler"
+    },
+    "pagination": {
+      "param": "pagina",
+      "start": 1,
+      "max_pages": 30
+    },
+    "listing_selector": {
+      "css": "TODO: article.item",
+      "xpath": "TODO: //article[contains(@class, 'item')]"
+    },
+    "listing_url_selector": {
+      "css": "TODO: a.item-link",
+      "attribute": "href"
+    },
+    "next_page_selector": {
+      "css": "TODO: a.icon-arrow-right-after",
+      "xpath": "TODO: //a[contains(@class, 'icon-arrow-right-after')]"
+    }
+  },
+  "listing": {
+    "url_pattern": "^https://www\\.idealista\\.com/inmueble/\\d+/?",
+    "fields": {
+      "source_id": {
+        "type": "regex",
+        "pattern": "/inmueble/(\\d+)",
+        "source": "url"
+      },
+      "title": {
+        "css": "TODO: span.main-info__title-main",
+        "xpath": "TODO: //span[contains(@class, 'main-info__title-main')]",
+        "attribute": "text"
+      },
+      "price": {
+        "css": "TODO: span.info-data-price",
+        "xpath": "TODO: //span[contains(@class, 'info-data-price')]",
+        "attribute": "text",
+        "transform": "parse_price"
+      },
+      "currency": {
+        "default": "EUR"
+      },
+      "address": {
+        "css": "TODO: span.main-info__title-minor",
+        "xpath": "TODO: //span[contains(@class, 'main-info__title-minor')]",
+        "attribute": "text"
+      },
+      "lat": {
+        "css": "TODO: div#map",
+        "attribute": "data-latitude",
+        "transform": "parse_float"
+      },
+      "lng": {
+        "css": "TODO: div#map",
+        "attribute": "data-longitude",
+        "transform": "parse_float"
+      },
+      "area_m2": {
+        "css": "TODO: div.info-features span:nth-child(1)",
+        "xpath": "TODO: //div[contains(@class, 'info-features')]//span[1]",
+        "attribute": "text",
+        "transform": "parse_area"
+      },
+      "bedrooms": {
+        "css": "TODO: div.info-features span:nth-child(2)",
+        "xpath": "TODO: //div[contains(@class, 'info-features')]//span[2]",
+        "attribute": "text",
+        "transform": "parse_int"
+      },
+      "bathrooms": {
+        "css": "TODO: div.info-features span:nth-child(3)",
+        "xpath": "TODO: //div[contains(@class, 'info-features')]//span[3]",
+        "attribute": "text",
+        "transform": "parse_int"
+      },
+      "property_type": {
+        "css": "TODO: span.main-info__title-main",
+        "attribute": "text",
+        "mapping": {
+          "piso": "apartment",
+          "apartamento": "apartment",
+          "atico": "apartment",
+          "duplex": "apartment",
+          "estudio": "apartment",
+          "loft": "apartment",
+          "casa": "house",
+          "chalet": "house",
+          "adosado": "house",
+          "pareado": "house",
+          "finca rustica": "house",
+          "casa rural": "house",
+          "local": "commercial",
+          "oficina": "office",
+          "nave": "commercial",
+          "terreno": "land",
+          "solar": "land",
+          "garaje": "garage",
+          "trastero": "garage"
+        }
+      },
+      "operation_type": {
+        "type": "regex",
+        "pattern": "/(venta|alquiler)-viviendas/",
+        "source": "url",
+        "mapping": {
+          "venta": "sale",
+          "alquiler": "rent"
+        }
+      },
+      "description": {
+        "css": "TODO: div.comment p",
+        "xpath": "TODO: //div[contains(@class, 'comment')]//p",
+        "attribute": "text"
+      },
+      "advertiser_name": {
+        "css": "TODO: div.professional-name span",
+        "xpath": "TODO: //div[contains(@class, 'professional-name')]//span",
+        "attribute": "text"
+      },
+      "advertiser_type": {
+        "css": "TODO: div.advertiser-type",
+        "attribute": "text",
+        "mapping": {
+          "particular": "private",
+          "profesional": "agency",
+          "agencia": "agency",
+          "promotor": "agency"
+        }
+      },
+      "phone": {
+        "css": "TODO: a.phone-btn",
+        "attribute": "href",
+        "transform": "extract_phone"
+      }
+    },
+    "images": {
+      "container_selector": {
+        "css": "TODO: div.detail-image-gallery img",
+        "xpath": "TODO: //div[contains(@class, 'detail-image-gallery')]//img"
+      },
+      "url_attribute": "src",
+      "fallback_attributes": ["data-src", "data-lazy-src", "data-ondemand-img"],
+      "primary_index": 0,
+      "max_images": 20
+    }
+  },
+  "jsonld": {
+    "enabled": true,
+    "types": ["RealEstateListing", "Product", "Place", "Residence", "Apartment", "House"]
+  },
+  "anti_bot": {
+    "challenge_patterns": [
+      "captcha",
+      "challenge",
+      "verify you are human",
+      "access denied",
+      "too many requests",
+      "blocked",
+      "robot",
+      "javascript is required",
+      "enable cookies"
+    ],
+    "blocked_status_codes": [403, 429, 503, 520, 521, 522, 523, 524]
+  }
+}

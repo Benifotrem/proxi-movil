@@ -1,0 +1,189 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "Configuracion de extraccion para Fotocasa. Selectores CSS/XPath marcados con TODO requieren verificacion manual.",
+  "portal": {
+    "id": "fotocasa",
+    "name": "Fotocasa",
+    "base_url": "https://www.fotocasa.es",
+    "rate_limit_seconds": 10,
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Safari/537.36"
+  },
+  "search": {
+    "url_template": "{base_url}/{operation}/{property_type}/{location}/l",
+    "url_template_postal": "{base_url}/{operation}/{property_type}/todas-las-zonas/l?zipCode={postal_code}",
+    "operations": {
+      "sale": "comprar",
+      "rent": "alquiler"
+    },
+    "property_types": {
+      "apartment": "viviendas",
+      "house": "viviendas",
+      "commercial": "locales",
+      "office": "oficinas",
+      "land": "terrenos",
+      "garage": "garajes"
+    },
+    "pagination": {
+      "param": "p",
+      "start": 1,
+      "max_pages": 30
+    },
+    "listing_selector": {
+      "css": "TODO: article.re-CardPackPremium, article.re-CardPackMinimal",
+      "xpath": "TODO: //article[contains(@class, 're-CardPack')]"
+    },
+    "listing_url_selector": {
+      "css": "TODO: a.re-CardPackPremium-info-container",
+      "attribute": "href"
+    },
+    "next_page_selector": {
+      "css": "TODO: a.sui-MoleculePagination-item--next",
+      "xpath": "TODO: //a[contains(@class, 'MoleculePagination-item--next')]"
+    }
+  },
+  "listing": {
+    "url_pattern": "^https://www\\.fotocasa\\.es/.+/\\d+/?",
+    "fields": {
+      "source_id": {
+        "type": "regex",
+        "pattern": "/(\\d+)/?$",
+        "source": "url"
+      },
+      "title": {
+        "css": "TODO: h1.re-DetailHeader-propertyTitle",
+        "xpath": "TODO: //h1[contains(@class, 're-DetailHeader-propertyTitle')]",
+        "attribute": "text"
+      },
+      "price": {
+        "css": "TODO: span.re-DetailHeader-price",
+        "xpath": "TODO: //span[contains(@class, 're-DetailHeader-price')]",
+        "attribute": "text",
+        "transform": "parse_price"
+      },
+      "currency": {
+        "default": "EUR"
+      },
+      "address": {
+        "css": "TODO: span.re-DetailHeader-address",
+        "xpath": "TODO: //span[contains(@class, 're-DetailHeader-address')]",
+        "attribute": "text"
+      },
+      "lat": {
+        "css": "TODO: div.re-DetailMap",
+        "attribute": "data-lat",
+        "transform": "parse_float"
+      },
+      "lng": {
+        "css": "TODO: div.re-DetailMap",
+        "attribute": "data-lng",
+        "transform": "parse_float"
+      },
+      "area_m2": {
+        "css": "TODO: span.re-DetailHeader-features span:first-child",
+        "xpath": "TODO: //span[contains(@class, 're-DetailHeader-features')]//span[1]",
+        "attribute": "text",
+        "transform": "parse_area"
+      },
+      "bedrooms": {
+        "css": "TODO: span.re-DetailHeader-features span:nth-child(2)",
+        "xpath": "TODO: //span[contains(@class, 're-DetailHeader-features')]//span[2]",
+        "attribute": "text",
+        "transform": "parse_int"
+      },
+      "bathrooms": {
+        "css": "TODO: span.re-DetailHeader-features span:nth-child(3)",
+        "xpath": "TODO: //span[contains(@class, 're-DetailHeader-features')]//span[3]",
+        "attribute": "text",
+        "transform": "parse_int"
+      },
+      "property_type": {
+        "css": "TODO: h1.re-DetailHeader-propertyTitle",
+        "attribute": "text",
+        "mapping": {
+          "piso": "apartment",
+          "apartamento": "apartment",
+          "atico": "apartment",
+          "duplex": "apartment",
+          "estudio": "apartment",
+          "loft": "apartment",
+          "casa": "house",
+          "chalet": "house",
+          "adosado": "house",
+          "pareado": "house",
+          "villa": "house",
+          "masia": "house",
+          "local": "commercial",
+          "oficina": "office",
+          "nave": "commercial",
+          "terreno": "land",
+          "parcela": "land",
+          "garaje": "garage",
+          "parking": "garage",
+          "trastero": "garage"
+        }
+      },
+      "operation_type": {
+        "type": "regex",
+        "pattern": "/(comprar|alquiler)/",
+        "source": "url",
+        "mapping": {
+          "comprar": "sale",
+          "alquiler": "rent"
+        }
+      },
+      "description": {
+        "css": "TODO: div.re-DetailDescription-text",
+        "xpath": "TODO: //div[contains(@class, 're-DetailDescription-text')]",
+        "attribute": "text"
+      },
+      "advertiser_name": {
+        "css": "TODO: span.re-ContactDetail-advertiserName",
+        "xpath": "TODO: //span[contains(@class, 're-ContactDetail-advertiserName')]",
+        "attribute": "text"
+      },
+      "advertiser_type": {
+        "css": "TODO: span.re-ContactDetail-advertiserType",
+        "attribute": "text",
+        "mapping": {
+          "particular": "private",
+          "profesional": "agency",
+          "agencia": "agency",
+          "promotora": "agency"
+        }
+      },
+      "phone": {
+        "css": "TODO: a.re-ContactDetail-phone",
+        "attribute": "href",
+        "transform": "extract_phone"
+      }
+    },
+    "images": {
+      "container_selector": {
+        "css": "TODO: div.re-DetailGallery img",
+        "xpath": "TODO: //div[contains(@class, 're-DetailGallery')]//img"
+      },
+      "url_attribute": "src",
+      "fallback_attributes": ["data-src", "data-lazy", "data-original"],
+      "primary_index": 0,
+      "max_images": 20
+    }
+  },
+  "jsonld": {
+    "enabled": true,
+    "types": ["RealEstateListing", "Product", "Place", "Residence", "Apartment", "House"]
+  },
+  "anti_bot": {
+    "challenge_patterns": [
+      "captcha",
+      "challenge",
+      "verify you are human",
+      "access denied",
+      "too many requests",
+      "blocked",
+      "robot",
+      "javascript is required",
+      "datadome"
+    ],
+    "blocked_status_codes": [403, 429, 503, 520, 521, 522, 523, 524]
+  }
+}
