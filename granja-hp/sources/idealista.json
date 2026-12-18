@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$comment": "Configuracion de extraccion para Idealista. Selectores con fallback=jsonld priorizan datos estructurados.",
+  "$comment": "Idealista: ficha 91% (10/11 HTML estatico), busqueda pendiente validacion con navegador. Telefonos deshabilitados por proteccion de datos - usar enlace al anuncio.",
   "portal": {
     "id": "idealista",
     "name": "Idealista",
@@ -20,18 +20,22 @@
       "start": 1,
       "max_pages": 30
     },
+    "requires_browser": true,
+    "$comment": "Selectores de busqueda estimados - requieren validacion con HTML de navegador (curl bloqueado por anti-bot)",
     "listing_selector": {
       "css": "article.item",
       "xpath": "//article[contains(@class, 'item')]",
-      "$comment": "Selector de listado - requiere validacion en pagina de busqueda"
+      "status": "estimated"
     },
     "listing_url_selector": {
       "css": "a.item-link",
-      "attribute": "href"
+      "attribute": "href",
+      "status": "estimated"
     },
     "next_page_selector": {
       "css": "a.icon-arrow-right-after",
-      "xpath": "//a[contains(@class, 'icon-arrow-right-after')]"
+      "xpath": "//a[contains(@class, 'icon-arrow-right-after')]",
+      "status": "estimated"
     }
   },
   "listing": {
