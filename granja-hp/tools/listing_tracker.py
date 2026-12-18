@@ -20,6 +20,11 @@ Usage:
     # Market signals
     python listing_tracker.py signals --portal idealista --source-id 123
 
+    # Export listings to CSV/JSON
+    python listing_tracker.py export --format csv --output listings.csv
+    python listing_tracker.py export --format json --portal idealista --min-friction 20 --pretty
+    python listing_tracker.py export --format csv --min-friction 30 --output high_friction.csv
+
     # Run tests with synthetic data
     python listing_tracker.py test
 
@@ -27,7 +32,9 @@ RGPD/LOPDGDD: No phone extraction. Ad link (source_url) is the contact reference
 """
 
 import argparse
+import csv
 import hashlib
+import io
 import json
 import math
 import os
@@ -168,6 +175,61 @@ class FrictionSignals:
 
     def to_dict(self) -> dict:
         return asdict(self)
+
+
+@dataclass
+class ExportRecord:
+    """
+    Export record for a listing - RGPD/LOPDGDD compliant.
+    Uses source_url as contact reference, no phone or PII fields.
+    """
+    portal: str
+    source_id: str
+    source_url: str  # RGPD: This is the contact reference
+    first_seen: str
+    last_seen: str
+    days_on_market: int
+    snapshots_count: int
+    current_price: Optional[float]
+    initial_price: Optional[float]
+    price_delta_pct: Optional[float]
+    price_drops_count: int
+    price_increases_count: int
+    description_changes: int
+    image_hash_changes: int
+    status: str  # active, withdrawn, republished
+    friction_score: float  # 0-100 scale
+    duplicates_count: int
+    duplicate_portals: str  # comma-separated
+    duplicate_urls: str  # comma-separated, RGPD reference
+    action_recommendation: str
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @staticmethod
+    def csv_headers() -> List[str]:
+        """Return CSV column headers in order."""
+        return [
+            "portal", "source_id", "source_url", "first_seen", "last_seen",
+            "days_on_market", "snapshots_count", "current_price", "initial_price",
+            "price_delta_pct", "price_drops_count", "price_increases_count",
+            "description_changes", "image_hash_changes", "status", "friction_score",
+            "duplicates_count", "duplicate_portals", "duplicate_urls",
+            "action_recommendation"
+        ]
+
+    def to_csv_row(self) -> List[Any]:
+        """Return values in CSV column order."""
+        return [
+            self.portal, self.source_id, self.source_url, self.first_seen,
+            self.last_seen, self.days_on_market, self.snapshots_count,
+            self.current_price, self.initial_price, self.price_delta_pct,
+            self.price_drops_count, self.price_increases_count,
+            self.description_changes, self.image_hash_changes, self.status,
+            self.friction_score, self.duplicates_count, self.duplicate_portals,
+            self.duplicate_urls, self.action_recommendation
+        ]
 
 
 class ListingTrackerDB:
@@ -706,6 +768,254 @@ class ListingTrackerDB:
 
         return R * c
 
+    def list_all_listings(self, portal: Optional[str] = None) -> List[Tuple[str, str]]:
+        """
+        List all unique (portal, source_id) pairs in the database.
+        Optionally filter by portal.
+        """
+        with self._connect() as conn:
+            if portal:
+                rows = conn.execute(
+                    """SELECT DISTINCT portal, source_id FROM snapshots
+                       WHERE portal = ?
+                       ORDER BY portal, source_id""",
+                    (portal,)
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """SELECT DISTINCT portal, source_id FROM snapshots
+                       ORDER BY portal, source_id"""
+                ).fetchall()
+
+            return [(row['portal'], row['source_id']) for row in rows]
+
+    def generate_export_record(
+        self,
+        portal: str,
+        source_id: str,
+        include_duplicates: bool = True
+    ) -> Optional[ExportRecord]:
+        """
+        Generate an export record for a listing.
+        RGPD/LOPDGDD compliant: uses source_url as reference, no phone/PII.
+        """
+        history = self.get_history(portal, source_id)
+        events = self.get_events(portal, source_id)
+
+        if not history:
+            return None
+
+        first = history[0]
+        latest = history[-1]
+
+        # Time calculations
+        first_seen = first.captured_at
+        last_seen = latest.captured_at
+        first_date = datetime.fromisoformat(first_seen.replace('Z', '+00:00'))
+        last_date = datetime.fromisoformat(last_seen.replace('Z', '+00:00'))
+        days_on_market = (last_date - first_date).days
+
+        # Event counts by type
+        price_drops = sum(1 for e in events if e.event_type == 'price_drop')
+        price_increases = sum(1 for e in events if e.event_type == 'price_increase')
+        description_changes = sum(1 for e in events if e.event_type == 'description_changed')
+        image_changes = sum(1 for e in events if e.event_type == 'images_changed')
+        withdrawals = sum(1 for e in events if e.event_type == 'withdrawn')
+        republications = sum(1 for e in events if e.event_type == 'republished')
+
+        # Price delta
+        initial_price = first.price
+        current_price = latest.price
+        price_delta_pct = None
+        if initial_price and current_price and initial_price > 0:
+            price_delta_pct = round(
+                ((current_price - initial_price) / initial_price) * 100, 2
+            )
+
+        # Status determination
+        if withdrawals > republications:
+            status = "withdrawn"
+        elif republications > 0:
+            status = "republished"
+        else:
+            status = "active"
+
+        # Friction score (0-100 scale)
+        # Higher score = more friction/harder to sell
+        friction_score = self._calculate_friction_score(
+            days_on_market=days_on_market,
+            price_drops=price_drops,
+            price_increases=price_increases,
+            description_changes=description_changes,
+            image_changes=image_changes,
+            withdrawals=withdrawals,
+            republications=republications,
+            price_delta_pct=price_delta_pct
+        )
+
+        # Duplicates
+        duplicates_count = 0
+        duplicate_portals = ""
+        duplicate_urls = ""
+
+        if include_duplicates and latest.lat and latest.lng:
+            dups = self.find_duplicates_by_location(
+                lat=latest.lat,
+                lng=latest.lng,
+                radius_meters=100,
+                area_m2=latest.area_m2,
+                bedrooms=latest.bedrooms,
+                exclude_portal=portal,
+                exclude_source_id=source_id
+            )
+            if dups:
+                duplicates_count = len(dups)
+                duplicate_portals = ",".join(sorted(set(d.portal for d in dups)))
+                duplicate_urls = ",".join(d.source_url for d in dups[:5])  # Limit URLs
+
+        # Action recommendation
+        action = self._generate_action_recommendation(
+            friction_score=friction_score,
+            days_on_market=days_on_market,
+            price_drops=price_drops,
+            status=status,
+            duplicates_count=duplicates_count,
+            price_delta_pct=price_delta_pct
+        )
+
+        return ExportRecord(
+            portal=portal,
+            source_id=source_id,
+            source_url=latest.source_url,
+            first_seen=first_seen,
+            last_seen=last_seen,
+            days_on_market=days_on_market,
+            snapshots_count=len(history),
+            current_price=current_price,
+            initial_price=initial_price,
+            price_delta_pct=price_delta_pct,
+            price_drops_count=price_drops,
+            price_increases_count=price_increases,
+            description_changes=description_changes,
+            image_hash_changes=image_changes,
+            status=status,
+            friction_score=friction_score,
+            duplicates_count=duplicates_count,
+            duplicate_portals=duplicate_portals,
+            duplicate_urls=duplicate_urls,
+            action_recommendation=action
+        )
+
+    @staticmethod
+    def _calculate_friction_score(
+        days_on_market: int,
+        price_drops: int,
+        price_increases: int,
+        description_changes: int,
+        image_changes: int,
+        withdrawals: int,
+        republications: int,
+        price_delta_pct: Optional[float]
+    ) -> float:
+        """
+        Calculate friction score 0-100.
+        Higher = more friction/difficulty selling.
+        """
+        score = 0.0
+
+        # Days on market (max 30 points)
+        if days_on_market > 180:
+            score += 30
+        elif days_on_market > 90:
+            score += 20
+        elif days_on_market > 30:
+            score += 10
+        elif days_on_market > 14:
+            score += 5
+
+        # Price drops (max 25 points)
+        score += min(price_drops * 8, 25)
+
+        # Price increases suggest initial underpricing (5 points each, max 10)
+        score += min(price_increases * 5, 10)
+
+        # Description changes suggest desperation (max 15 points)
+        score += min(description_changes * 5, 15)
+
+        # Image changes (max 10 points)
+        score += min(image_changes * 3, 10)
+
+        # Withdrawals and republications (max 10 points)
+        score += min((withdrawals + republications) * 5, 10)
+
+        # Large price reduction (additional points)
+        if price_delta_pct is not None and price_delta_pct < -15:
+            score += 10
+        elif price_delta_pct is not None and price_delta_pct < -10:
+            score += 5
+
+        return min(round(score, 1), 100.0)
+
+    @staticmethod
+    def _generate_action_recommendation(
+        friction_score: float,
+        days_on_market: int,
+        price_drops: int,
+        status: str,
+        duplicates_count: int,
+        price_delta_pct: Optional[float]
+    ) -> str:
+        """Generate actionable recommendation based on signals."""
+        if status == "withdrawn":
+            return "monitor_for_republication"
+
+        if friction_score >= 70:
+            return "high_motivation_seller"
+
+        if friction_score >= 50:
+            if price_drops >= 2:
+                return "negotiate_aggressively"
+            return "price_reduction_likely"
+
+        if duplicates_count > 0:
+            return "compare_with_duplicates"
+
+        if days_on_market > 90 and price_drops == 0:
+            return "initial_offer_below_asking"
+
+        if days_on_market < 7:
+            return "new_listing_watch"
+
+        if price_delta_pct is not None and price_delta_pct < -10:
+            return "significant_reduction_opportunity"
+
+        return "standard_monitoring"
+
+    def export_all(
+        self,
+        portal: Optional[str] = None,
+        min_friction: Optional[float] = None,
+        include_duplicates: bool = True
+    ) -> List[ExportRecord]:
+        """
+        Export all listings matching criteria.
+        RGPD/LOPDGDD compliant output.
+        """
+        listings = self.list_all_listings(portal=portal)
+        records = []
+
+        for p, sid in listings:
+            record = self.generate_export_record(
+                portal=p,
+                source_id=sid,
+                include_duplicates=include_duplicates
+            )
+            if record:
+                if min_friction is None or record.friction_score >= min_friction:
+                    records.append(record)
+
+        return records
+
 
 def run_tests():
     """Run tests with synthetic data."""
@@ -895,6 +1205,82 @@ def run_tests():
             print(f"  FAIL: Phone field found in snapshot")
             tests_failed += 1
 
+        # Test 9: Export record generation
+        print("Test 9: Export record generation")
+        export_record = db.generate_export_record("idealista", "12345")
+        if export_record:
+            if (export_record.days_on_market == 9 and
+                export_record.price_drops_count == 1 and
+                export_record.description_changes == 1 and
+                export_record.source_url == "https://www.idealista.com/inmueble/12345/"):
+                print(f"  PASS: Export record generated correctly")
+                tests_passed += 1
+            else:
+                print(f"  FAIL: Unexpected export values: {export_record}")
+                tests_failed += 1
+        else:
+            print("  FAIL: No export record generated")
+            tests_failed += 1
+
+        # Test 10: Export to JSON format
+        print("Test 10: Export to JSON format")
+        records = db.export_all()
+        if len(records) == 2:  # idealista and fotocasa
+            json_output = json.dumps([r.to_dict() for r in records], indent=2)
+            parsed = json.loads(json_output)
+            if len(parsed) == 2 and all("source_url" in r for r in parsed):
+                print(f"  PASS: JSON export with {len(parsed)} records")
+                tests_passed += 1
+            else:
+                print(f"  FAIL: Invalid JSON structure")
+                tests_failed += 1
+        else:
+            print(f"  FAIL: Expected 2 records, got {len(records)}")
+            tests_failed += 1
+
+        # Test 11: Export to CSV format
+        print("Test 11: Export to CSV format")
+        csv_buffer = io.StringIO()
+        writer = csv.writer(csv_buffer)
+        writer.writerow(ExportRecord.csv_headers())
+        for record in records:
+            writer.writerow(record.to_csv_row())
+        csv_content = csv_buffer.getvalue()
+        lines = csv_content.strip().split('\n')
+        if len(lines) == 3:  # header + 2 data rows
+            header_cols = lines[0].split(',')
+            if "source_url" in header_cols and "phone" not in header_cols:
+                print(f"  PASS: CSV export with {len(lines)-1} data rows, RGPD compliant")
+                tests_passed += 1
+            else:
+                print(f"  FAIL: CSV headers not RGPD compliant")
+                tests_failed += 1
+        else:
+            print(f"  FAIL: Expected 3 CSV lines, got {len(lines)}")
+            tests_failed += 1
+
+        # Test 12: Export with min_friction filter
+        print("Test 12: Export with min_friction filter")
+        # The idealista listing should have friction > 0 due to price drop and desc change
+        high_friction = db.export_all(min_friction=5.0)
+        low_friction = db.export_all(min_friction=50.0)
+        if len(high_friction) >= 1 and len(low_friction) == 0:
+            print(f"  PASS: Friction filter works ({len(high_friction)} >= 5.0, {len(low_friction)} >= 50.0)")
+            tests_passed += 1
+        else:
+            print(f"  FAIL: Friction filter not working correctly")
+            tests_failed += 1
+
+        # Test 13: Export RGPD compliance - no phone in export
+        print("Test 13: Export RGPD compliance (no phone in export)")
+        export_dict = export_record.to_dict()
+        if "phone" not in export_dict and "source_url" in export_dict:
+            print("  PASS: ExportRecord is RGPD compliant")
+            tests_passed += 1
+        else:
+            print(f"  FAIL: ExportRecord not RGPD compliant")
+            tests_failed += 1
+
         # Summary
         print(f"\n{'='*50}")
         print(f"Tests passed: {tests_passed}")
@@ -946,6 +1332,37 @@ def main():
     signals_parser.add_argument("--portal", required=True, help="Portal ID")
     signals_parser.add_argument("--source-id", required=True, help="Source listing ID")
     signals_parser.add_argument("--db", default=DEFAULT_DB_PATH, help="Database path")
+
+    # Export command
+    export_parser = subparsers.add_parser(
+        "export",
+        help="Export listings to CSV or JSON (RGPD/LOPDGDD compliant)"
+    )
+    export_parser.add_argument("--db", default=DEFAULT_DB_PATH, help="Database path")
+    export_parser.add_argument(
+        "--format", "-f",
+        choices=["csv", "json"],
+        default="json",
+        help="Output format (default: json)"
+    )
+    export_parser.add_argument(
+        "--output", "-o",
+        help="Output file path (default: stdout)"
+    )
+    export_parser.add_argument(
+        "--portal",
+        help="Filter by portal ID"
+    )
+    export_parser.add_argument(
+        "--min-friction",
+        type=float,
+        help="Minimum friction score (0-100) to include"
+    )
+    export_parser.add_argument(
+        "--pretty", "-p",
+        action="store_true",
+        help="Pretty-print JSON output"
+    )
 
     # Test command
     test_parser = subparsers.add_parser("test", help="Run tests with synthetic data")
@@ -1054,6 +1471,45 @@ def main():
         else:
             print(json.dumps({"error": "No data found for listing"}, indent=indent))
             sys.exit(1)
+
+    elif args.command == "export":
+        db = ListingTrackerDB(args.db)
+        records = db.export_all(
+            portal=args.portal,
+            min_friction=args.min_friction
+        )
+
+        if not records:
+            print(json.dumps({"error": "No listings found matching criteria"}), file=sys.stderr)
+            sys.exit(1)
+
+        # Prepare output
+        if args.format == "json":
+            export_indent = 2 if args.pretty else None
+            output = json.dumps(
+                [r.to_dict() for r in records],
+                indent=export_indent,
+                ensure_ascii=False
+            )
+        else:  # csv
+            csv_buffer = io.StringIO()
+            writer = csv.writer(csv_buffer)
+            writer.writerow(ExportRecord.csv_headers())
+            for record in records:
+                writer.writerow(record.to_csv_row())
+            output = csv_buffer.getvalue()
+
+        # Write to file or stdout
+        if args.output:
+            Path(args.output).write_text(output, encoding="utf-8")
+            print(json.dumps({
+                "exported": len(records),
+                "format": args.format,
+                "output": args.output,
+                "note": "RGPD/LOPDGDD compliant: source_url as contact reference"
+            }))
+        else:
+            print(output)
 
 
 if __name__ == "__main__":
