@@ -262,3 +262,169 @@ Línea de `modems.conf`: `iphone_1 <usb> <udid> 20003 commcenter ssh_jailbreak 2
 - Docker se salta UFW en los puertos publicados: el gateway se publica solo en `127.0.0.1:3105` y el contenedor `stream` usa la red del host para quedar sujeto a UFW.
 - 3proxy solo escucha dentro de cada namespace y solo es accesible por Tailscale (DNAT en `tailscale0`), no desde la LAN.
 - La IP real del cliente de la API se toma de `CF-Connecting-IP`; `/healthz` solo responde a orígenes locales.
+
+---
+
+## Real Estate Suite (`granja-hp/tools/`)
+
+Conjunto de herramientas para diagnóstico, seguimiento y análisis de anuncios inmobiliarios. **No usa Playwright ni Chromium**: la captura se hace mediante fixtures HTML locales o captura externa aislada. El procesamiento es puramente offline.
+
+### Arquitectura
+
+```text
+Fixture HTML local ──> url_explorer.py ──> JSON diagnóstico
+         │                                        │
+         │                                        ▼
+         └────────────> pipeline_ingest.py ──> listing_tracker.py
+                        (--captured-at)              │
+                                                     ▼
+                                              SQLite DB
+                                              (snapshots, events)
+                                                     │
+                                                     ▼
+                                              export CSV/JSON
+                                              (fricción, señal vendedor)
+```
+
+### Herramientas
+
+#### `url_explorer.py`
+
+Diagnóstico HTML para validar selectores de portales.
+
+```bash
+# Recomendado: analizar fixture local (no quema IPs)
+python url_explorer.py --file /path/to/page.html --pretty
+
+# Solo resumen de madurez
+python url_explorer.py --file /path/to/page.html --summary
+```
+
+| Extracción | Descripción |
+|------------|-------------|
+| JSON-LD | Tipos: RealEstateListing, Product, Place, Residence, Apartment, House |
+| OpenGraph | `og:title`, `og:price:amount`, `og:image`, etc. |
+| Meta tags | title, description, canonical |
+| Bloqueos | Detecta patrones anti-bot: CAPTCHA, Cloudflare, DataDome, 403/429/503 |
+| JS requerido | Detecta SPAs: `__NEXT_DATA__`, `ng-app`, `data-reactroot`, ratio texto bajo |
+
+Salida: `maturity.recommended_level` (enum de `_schema.json`).
+
+#### `listing_tracker.py`
+
+Seguimiento del ciclo de vida de anuncios con SQLite.
+
+```bash
+# Tests (14/14 deben pasar)
+python listing_tracker.py test
+
+# Ingestar snapshot manualmente
+python listing_tracker.py ingest --portal idealista --source-id 12345 \
+    --source-url "https://..." --title "Piso en centro" --price 250000
+
+# Ver historial de un anuncio
+python listing_tracker.py history --portal idealista --source-id 12345
+
+# Buscar duplicados por ubicación
+python listing_tracker.py duplicates --lat 41.3851 --lng 2.1734 --radius 100
+
+# Exportar con filtros
+python listing_tracker.py export --format csv --min-friction 10 --output report.csv
+python listing_tracker.py export --format json --portal idealista --output report.json
+```
+
+| Campo | Descripción |
+|-------|-------------|
+| `friction_score` | 0-100. Mayor = más difícil de vender (días, bajadas de precio, cambios) |
+| `seller_type_signal` | `private` / `agency` / `unknown` — **heurística, no garantizada** |
+| `seller_signal_confidence` | `high` / `medium` / `low` |
+| `seller_signal_evidence` | Explicación: `advertiser_type contains 'particular'`, etc. |
+| `status` | `active` / `withdrawn` / `republished` |
+| `action_recommendation` | Recomendación basada en fricción y tiempo en mercado |
+
+**RGPD/LOPDGDD**: Sin campo `phone`. El campo `source_url` es la referencia de contacto.
+
+#### `pipeline_ingest.py`
+
+Puente entre `url_explorer.py` y `listing_tracker.py`.
+
+```bash
+# Ingestar desde fixture con timestamp histórico
+python pipeline_ingest.py ingest --file fixture.html --portal fotocasa \
+    --source-url "https://..." --captured-at "2024-11-15T10:30:00Z"
+
+# Procesar lote de fixtures
+python pipeline_ingest.py batch --directory ./captures/ --portal idealista
+
+# Tests (2/2 pasan, 6 requieren bs4)
+python pipeline_ingest.py test
+```
+
+### Matriz de portales (`granja-hp/sources/`)
+
+| Portal | ID | Madurez | phone.enabled | Notas |
+|--------|-----|---------|---------------|-------|
+| Idealista | `idealista` | `unvalidated` | `false` | JSON-LD disponible |
+| Fotocasa | `fotocasa` | `unvalidated` | `false` | JSON-LD disponible |
+| Habitaclia | `habitaclia` | `unvalidated` | `false` | JSON-LD disponible |
+| Milanuncios | `milanuncios` | `unvalidated` | `false` | Multipropósito |
+| Pisos.com | `pisos_com` | `unvalidated` | `false` | JSON-LD disponible |
+| Tucasa | `tucasa` | `unvalidated` | `false` | JSON-LD disponible |
+| Yaencontre | `yaencontre` | `unvalidated` | `false` | JSON-LD disponible |
+| Enalquiler | `enalquiler` | `unvalidated` | `false` | Especializado en alquiler |
+
+**Estados de madurez** (enum en `_schema.json`):
+
+| Nivel | Significado |
+|-------|-------------|
+| `search_validated` | Búsqueda + listing validados con fixtures reales |
+| `listing_validated` | Solo listing validado |
+| `requires_js` | Requiere JavaScript (SPA) |
+| `anti_bot_blocked` | WAF/CAPTCHA activo |
+| `unvalidated` | Config base sin validar |
+
+**Todos los portales tienen `phone.enabled: false`** por RGPD/LOPDGDD.
+
+### Fixtures de prueba (`granja-hp/fixtures/`)
+
+| Fixture | Descripción |
+|---------|-------------|
+| `seller_signal_test.json` | 8 casos de prueba para derivación de `seller_type_signal` |
+
+### Límites operativos actuales
+
+- **Sin Playwright/Chromium**: Todo el procesamiento es con fixtures locales o captura externa.
+- **WAF/JS/Anti-bot**: Los portales con protección activa quedan como `requires_js` o `anti_bot_blocked`.
+- **Señal de vendedor**: Es **heurística** basada en patrones de texto (`advertiser_type`, `advertiser_name`). No es un censo garantizado de particulares vs. agencias.
+- **Selectores**: Estado `estimated` = derivados de estructura típica, pendientes de validar con fixtures reales.
+
+### Comandos de verificación rápida
+
+```bash
+# Verificar que los 14 tests pasan
+python granja-hp/tools/listing_tracker.py test
+
+# Verificar pipeline (2 tests, 6 requieren bs4)
+python granja-hp/tools/pipeline_ingest.py test
+
+# Comprobar RGPD en todos los portales
+grep -r '"phone":' granja-hp/sources/*.json | grep -v '"enabled": false'
+# (no debe devolver nada)
+```
+
+---
+
+## Módulos en pausa / no modificables
+
+Los siguientes módulos **no deben tocarse** sin autorización explícita:
+
+| Módulo | Ruta | Motivo |
+|--------|------|--------|
+| `inmo_worker.py` | `granja-hp/` | Captura legacy, en pausa |
+| `inmo.env` | `granja-hp/` | Configuración legacy |
+| `/etc/proxi-granja/inmo.env` | HP | Configuración desplegada |
+| Posicionamiento | Backend | Lógica de ranking externa |
+| Excel → CSV | Backend | Pipeline de importación |
+| Evaluación con IA | Backend | Scoring externo |
+
+Cualquier cambio en estos módulos requiere coordinación con el equipo de backend.
