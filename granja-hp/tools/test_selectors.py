@@ -357,6 +357,7 @@ def test_field(html: str, url: str, field_name: str, field_config: dict, verbose
 
             return True, value, f"css: {css}"
 
+
     # XPath usando lxml
     xpath = field_config.get("xpath", "")
     if xpath and not xpath.startswith("TODO:"):
