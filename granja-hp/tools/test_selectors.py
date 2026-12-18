@@ -357,11 +357,49 @@ def test_field(html: str, url: str, field_name: str, field_config: dict, verbose
 
             return True, value, f"css: {css}"
 
-    # XPath (marcado como TODO por ahora)
+
+    # XPath usando lxml
     xpath = field_config.get("xpath", "")
     if xpath and not xpath.startswith("TODO:"):
-        # XPath requiere lxml, no disponible en este script básico
-        return False, None, f"xpath: {xpath} (requiere lxml)"
+        try:
+            from lxml import etree
+            tree = etree.HTML(html)
+            elements = tree.xpath(xpath)
+            if elements:
+                # Obtener texto del primer elemento
+                elem = elements[0]
+                if isinstance(elem, str):
+                    value = elem.strip()
+                elif hasattr(elem, 'text') and elem.text:
+                    value = elem.text.strip()
+                else:
+                    value = etree.tostring(elem, method='text', encoding='unicode').strip()
+
+                if value:
+                    # Aplicar transform
+                    transform = field_config.get("transform")
+                    if transform == "parse_price":
+                        value = re.sub(r"[^\d,.]", "", value)
+                    elif transform == "parse_int":
+                        match = re.search(r'\d+', value)
+                        value = match.group(0) if match else value
+                    elif transform == "parse_area":
+                        match = re.search(r'[\d,.]+', value)
+                        value = match.group(0) if match else value
+
+                    # Aplicar mapping
+                    if "mapping" in field_config:
+                        for key, mapped in field_config["mapping"].items():
+                            if key.lower() in value.lower():
+                                value = mapped
+                                break
+
+                    return True, value, f"xpath: {xpath}"
+            return False, None, f"xpath: {xpath} (sin coincidencias)"
+        except ImportError:
+            return False, None, f"xpath: {xpath} (lxml no instalado)"
+        except Exception as e:
+            return False, None, f"xpath: {xpath} (error: {str(e)[:50]})"
 
     # Selector pendiente
     if css.startswith("TODO:") or xpath.startswith("TODO:"):

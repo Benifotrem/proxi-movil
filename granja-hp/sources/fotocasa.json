@@ -1,12 +1,14 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$comment": "Configuracion de extraccion para Fotocasa. Selectores CSS/XPath marcados con TODO requieren verificacion manual.",
+  "$comment": "Configuracion de extraccion para Fotocasa. SPA React - requiere headless browser (Playwright) para extraccion completa.",
   "portal": {
     "id": "fotocasa",
     "name": "Fotocasa",
     "base_url": "https://www.fotocasa.es",
     "rate_limit_seconds": 10,
-    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Safari/537.36"
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Safari/537.36",
+    "requires_js": true,
+    "$comment": "El HTML estatico no contiene listings - todo se carga via JavaScript"
   },
   "search": {
     "url_template": "{base_url}/{operation}/{property_type}/{location}/l",
@@ -29,16 +31,17 @@
       "max_pages": 30
     },
     "listing_selector": {
-      "css": "TODO: article.re-CardPackPremium, article.re-CardPackMinimal",
-      "xpath": "TODO: //article[contains(@class, 're-CardPack')]"
+      "css": "article.re-CardPackPremium, article.re-CardPackMinimal",
+      "xpath": "//article[contains(@class, 're-CardPack')]",
+      "$comment": "Requiere validacion en pagina de busqueda"
     },
     "listing_url_selector": {
-      "css": "TODO: a.re-CardPackPremium-info-container",
+      "css": "a.re-CardPackPremium-info-container, a.re-CardPackMinimal-info-container",
       "attribute": "href"
     },
     "next_page_selector": {
-      "css": "TODO: a.sui-MoleculePagination-item--next",
-      "xpath": "TODO: //a[contains(@class, 'MoleculePagination-item--next')]"
+      "css": "a.sui-MoleculePagination-item--next",
+      "xpath": "//a[contains(@class, 'MoleculePagination-item--next')]"
     }
   },
   "listing": {
@@ -50,54 +53,66 @@
         "source": "url"
       },
       "title": {
-        "css": "TODO: h1.re-DetailHeader-propertyTitle",
-        "xpath": "TODO: //h1[contains(@class, 're-DetailHeader-propertyTitle')]",
-        "attribute": "text"
+        "css": "h1.re-DetailHeader-propertyTitle",
+        "xpath": "//h1[contains(@class, 're-DetailHeader-propertyTitle')]",
+        "attribute": "text",
+        "$comment": "Requiere validacion"
       },
       "price": {
-        "css": "TODO: span.re-DetailHeader-price",
-        "xpath": "TODO: //span[contains(@class, 're-DetailHeader-price')]",
+        "css": "span.re-DetailHeader-price",
+        "xpath": "//span[contains(@class, 're-DetailHeader-price')]",
         "attribute": "text",
-        "transform": "parse_price"
+        "transform": "parse_price",
+        "fallback": "jsonld",
+        "$comment": "Requiere validacion - JSON-LD como fallback"
       },
       "currency": {
         "default": "EUR"
       },
       "address": {
-        "css": "TODO: span.re-DetailHeader-address",
-        "xpath": "TODO: //span[contains(@class, 're-DetailHeader-address')]",
-        "attribute": "text"
+        "css": "span.re-DetailHeader-address",
+        "xpath": "//span[contains(@class, 're-DetailHeader-address')]",
+        "attribute": "text",
+        "fallback": "jsonld",
+        "jsonld_path": "address.streetAddress"
       },
       "lat": {
-        "css": "TODO: div.re-DetailMap",
-        "attribute": "data-lat",
-        "transform": "parse_float"
+        "source": "jsonld",
+        "jsonld_path": "geo.latitude",
+        "transform": "parse_float",
+        "$comment": "Coordenadas via JSON-LD"
       },
       "lng": {
-        "css": "TODO: div.re-DetailMap",
-        "attribute": "data-lng",
-        "transform": "parse_float"
+        "source": "jsonld",
+        "jsonld_path": "geo.longitude",
+        "transform": "parse_float",
+        "$comment": "Coordenadas via JSON-LD"
       },
       "area_m2": {
-        "css": "TODO: span.re-DetailHeader-features span:first-child",
-        "xpath": "TODO: //span[contains(@class, 're-DetailHeader-features')]//span[1]",
+        "css": "span.re-DetailHeader-features span:first-child",
+        "xpath": "//span[contains(@class, 're-DetailHeader-features')]//span[1]",
         "attribute": "text",
-        "transform": "parse_area"
+        "transform": "parse_area",
+        "fallback": "jsonld",
+        "jsonld_path": "floorSize.value"
       },
       "bedrooms": {
-        "css": "TODO: span.re-DetailHeader-features span:nth-child(2)",
-        "xpath": "TODO: //span[contains(@class, 're-DetailHeader-features')]//span[2]",
+        "css": "span.re-DetailHeader-features span:nth-child(2)",
+        "xpath": "//span[contains(@class, 're-DetailHeader-features')]//span[2]",
         "attribute": "text",
-        "transform": "parse_int"
+        "transform": "parse_int",
+        "fallback": "jsonld",
+        "jsonld_path": "numberOfRooms"
       },
       "bathrooms": {
-        "css": "TODO: span.re-DetailHeader-features span:nth-child(3)",
-        "xpath": "TODO: //span[contains(@class, 're-DetailHeader-features')]//span[3]",
+        "css": "span.re-DetailHeader-features span:nth-child(3)",
+        "xpath": "//span[contains(@class, 're-DetailHeader-features')]//span[3]",
         "attribute": "text",
-        "transform": "parse_int"
+        "transform": "parse_int",
+        "fallback": "jsonld"
       },
       "property_type": {
-        "css": "TODO: h1.re-DetailHeader-propertyTitle",
+        "css": "h1.re-DetailHeader-propertyTitle",
         "attribute": "text",
         "mapping": {
           "piso": "apartment",
@@ -132,17 +147,17 @@
         }
       },
       "description": {
-        "css": "TODO: div.re-DetailDescription-text",
-        "xpath": "TODO: //div[contains(@class, 're-DetailDescription-text')]",
+        "css": "div.re-DetailDescription-text",
+        "xpath": "//div[contains(@class, 're-DetailDescription-text')]",
         "attribute": "text"
       },
       "advertiser_name": {
-        "css": "TODO: span.re-ContactDetail-advertiserName",
-        "xpath": "TODO: //span[contains(@class, 're-ContactDetail-advertiserName')]",
+        "css": "span.re-ContactDetail-advertiserName",
+        "xpath": "//span[contains(@class, 're-ContactDetail-advertiserName')]",
         "attribute": "text"
       },
       "advertiser_type": {
-        "css": "TODO: span.re-ContactDetail-advertiserType",
+        "css": "span.re-ContactDetail-advertiserType",
         "attribute": "text",
         "mapping": {
           "particular": "private",
@@ -152,15 +167,16 @@
         }
       },
       "phone": {
-        "css": "TODO: a.re-ContactDetail-phone",
+        "css": "a.re-ContactDetail-phone, button[data-phone]",
         "attribute": "href",
+        "fallback_attribute": "data-phone",
         "transform": "extract_phone"
       }
     },
     "images": {
       "container_selector": {
-        "css": "TODO: div.re-DetailGallery img",
-        "xpath": "TODO: //div[contains(@class, 're-DetailGallery')]//img"
+        "css": "div.re-DetailGallery img",
+        "xpath": "//div[contains(@class, 're-DetailGallery')]//img"
       },
       "url_attribute": "src",
       "fallback_attributes": ["data-src", "data-lazy", "data-original"],

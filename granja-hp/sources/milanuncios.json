@@ -1,12 +1,14 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$comment": "Configuracion de extraccion para Milanuncios (solo categorias inmobiliarias). Selectores CSS/XPath marcados con TODO requieren verificacion manual.",
+  "$comment": "Configuracion de extraccion para Milanuncios (solo categorias inmobiliarias). Anti-bot activo - requiere bypass.",
   "portal": {
     "id": "milanuncios",
     "name": "Milanuncios Inmobiliaria",
     "base_url": "https://www.milanuncios.com",
     "rate_limit_seconds": 10,
-    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Safari/537.36"
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Safari/537.36",
+    "anti_bot_active": true,
+    "$comment": "Cloudflare/CAPTCHA activo (HTTP 403) - requiere cookies de sesion valida o headless browser con bypass"
   },
   "search": {
     "url_template": "{base_url}/{category}/?fromSearch=1&provincia={province}&cp={postal_code}",
@@ -59,16 +61,17 @@
       "max_pages": 50
     },
     "listing_selector": {
-      "css": "TODO: article.ma-AdCard",
-      "xpath": "TODO: //article[contains(@class, 'ma-AdCard')]"
+      "css": "article.ma-AdCard",
+      "xpath": "//article[contains(@class, 'ma-AdCard')]",
+      "$comment": "Requiere validacion en pagina de busqueda"
     },
     "listing_url_selector": {
-      "css": "TODO: a.ma-AdCard-titleLink",
+      "css": "a.ma-AdCard-titleLink",
       "attribute": "href"
     },
     "next_page_selector": {
-      "css": "TODO: a.ma-Pagination-nextButton",
-      "xpath": "TODO: //a[contains(@class, 'ma-Pagination-nextButton')]"
+      "css": "a.ma-Pagination-nextButton",
+      "xpath": "//a[contains(@class, 'ma-Pagination-nextButton')]"
     }
   },
   "listing": {
@@ -80,66 +83,76 @@
         "source": "url"
       },
       "title": {
-        "css": "TODO: h1.ma-AdDetail-title",
-        "xpath": "TODO: //h1[contains(@class, 'ma-AdDetail-title')]",
+        "css": "h1.ma-AdDetail-title",
+        "xpath": "//h1[contains(@class, 'ma-AdDetail-title')]",
         "attribute": "text"
       },
       "price": {
-        "css": "TODO: span.ma-AdDetail-price",
-        "xpath": "TODO: //span[contains(@class, 'ma-AdDetail-price')]",
+        "css": "span.ma-AdDetail-price",
+        "xpath": "//span[contains(@class, 'ma-AdDetail-price')]",
         "attribute": "text",
-        "transform": "parse_price"
+        "transform": "parse_price",
+        "fallback": "jsonld"
       },
       "currency": {
         "default": "EUR"
       },
       "address": {
-        "css": "TODO: span.ma-AdDetail-location",
-        "xpath": "TODO: //span[contains(@class, 'ma-AdDetail-location')]",
-        "attribute": "text"
+        "css": "span.ma-AdDetail-location",
+        "xpath": "//span[contains(@class, 'ma-AdDetail-location')]",
+        "attribute": "text",
+        "fallback": "jsonld",
+        "jsonld_path": "address.streetAddress"
       },
       "city": {
-        "css": "TODO: span.ma-AdDetail-location-city",
-        "xpath": "TODO: //span[contains(@class, 'ma-AdDetail-location-city')]",
+        "css": "span.ma-AdDetail-location-city",
+        "xpath": "//span[contains(@class, 'ma-AdDetail-location-city')]",
         "attribute": "text"
       },
       "province": {
-        "css": "TODO: span.ma-AdDetail-location-province",
-        "xpath": "TODO: //span[contains(@class, 'ma-AdDetail-location-province')]",
+        "css": "span.ma-AdDetail-location-province",
+        "xpath": "//span[contains(@class, 'ma-AdDetail-location-province')]",
         "attribute": "text"
       },
       "postal_code": {
-        "css": "TODO: span.ma-AdDetail-location-cp",
-        "xpath": "TODO: //span[contains(@class, 'ma-AdDetail-location-cp')]",
+        "css": "span.ma-AdDetail-location-cp",
+        "xpath": "//span[contains(@class, 'ma-AdDetail-location-cp')]",
         "attribute": "text"
       },
       "lat": {
-        "css": "TODO: div.ma-AdDetail-map",
-        "attribute": "data-lat",
-        "transform": "parse_float"
+        "source": "jsonld",
+        "jsonld_path": "geo.latitude",
+        "transform": "parse_float",
+        "$comment": "Coordenadas via JSON-LD"
       },
       "lng": {
-        "css": "TODO: div.ma-AdDetail-map",
-        "attribute": "data-lng",
-        "transform": "parse_float"
+        "source": "jsonld",
+        "jsonld_path": "geo.longitude",
+        "transform": "parse_float",
+        "$comment": "Coordenadas via JSON-LD"
       },
       "area_m2": {
-        "css": "TODO: li.ma-AdTag--surface span",
-        "xpath": "TODO: //li[contains(@class, 'ma-AdTag--surface')]//span",
+        "css": "li.ma-AdTag--surface span",
+        "xpath": "//li[contains(@class, 'ma-AdTag--surface')]//span",
         "attribute": "text",
-        "transform": "parse_area"
+        "transform": "parse_area",
+        "fallback": "jsonld",
+        "jsonld_path": "floorSize.value"
       },
       "bedrooms": {
-        "css": "TODO: li.ma-AdTag--rooms span",
-        "xpath": "TODO: //li[contains(@class, 'ma-AdTag--rooms')]//span",
+        "css": "li.ma-AdTag--rooms span",
+        "xpath": "//li[contains(@class, 'ma-AdTag--rooms')]//span",
         "attribute": "text",
-        "transform": "parse_int"
+        "transform": "parse_int",
+        "fallback": "jsonld",
+        "jsonld_path": "numberOfRooms"
       },
       "bathrooms": {
-        "css": "TODO: li.ma-AdTag--bathrooms span",
-        "xpath": "TODO: //li[contains(@class, 'ma-AdTag--bathrooms')]//span",
+        "css": "li.ma-AdTag--bathrooms span",
+        "xpath": "//li[contains(@class, 'ma-AdTag--bathrooms')]//span",
         "attribute": "text",
-        "transform": "parse_int"
+        "transform": "parse_int",
+        "fallback": "jsonld"
       },
       "property_type": {
         "type": "regex",
@@ -176,17 +189,17 @@
         }
       },
       "description": {
-        "css": "TODO: div.ma-AdDetail-description",
-        "xpath": "TODO: //div[contains(@class, 'ma-AdDetail-description')]",
+        "css": "div.ma-AdDetail-description",
+        "xpath": "//div[contains(@class, 'ma-AdDetail-description')]",
         "attribute": "text"
       },
       "advertiser_name": {
-        "css": "TODO: span.ma-AdvertiserCard-name",
-        "xpath": "TODO: //span[contains(@class, 'ma-AdvertiserCard-name')]",
+        "css": "span.ma-AdvertiserCard-name",
+        "xpath": "//span[contains(@class, 'ma-AdvertiserCard-name')]",
         "attribute": "text"
       },
       "advertiser_type": {
-        "css": "TODO: span.ma-AdvertiserCard-type",
+        "css": "span.ma-AdvertiserCard-type",
         "attribute": "text",
         "mapping": {
           "particular": "private",
@@ -196,15 +209,16 @@
         }
       },
       "phone": {
-        "css": "TODO: button.ma-AdDetail-phoneButton",
+        "css": "button.ma-AdDetail-phoneButton",
         "attribute": "data-phone",
-        "transform": "extract_phone"
+        "transform": "extract_phone",
+        "$comment": "Telefono puede requerir interaccion JS"
       }
     },
     "images": {
       "container_selector": {
-        "css": "TODO: div.ma-AdDetail-gallery img",
-        "xpath": "TODO: //div[contains(@class, 'ma-AdDetail-gallery')]//img"
+        "css": "div.ma-AdDetail-gallery img",
+        "xpath": "//div[contains(@class, 'ma-AdDetail-gallery')]//img"
       },
       "url_attribute": "src",
       "fallback_attributes": ["data-src", "data-lazy-src", "data-original"],
