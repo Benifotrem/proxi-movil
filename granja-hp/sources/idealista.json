@@ -141,7 +141,8 @@
         "css": ".comment-text",
         "xpath": "//*[contains(@class, 'comment-text')]",
         "attribute": "text",
-        "$comment": "Validado: clase comment-text encontrada en HTML"
+        "$comment": "Elemento existe pero vacio en HTML estatico - contenido cargado via JS",
+        "requires_js": true
       },
       "advertiser_name": {
         "css": "p.advertiser-name",
@@ -150,9 +151,10 @@
         "$comment": "Validado: <p class='advertiser-name'>Jose Lopez</p>"
       },
       "advertiser_type": {
-        "css": "div.advertiser-type, span.advertiser-name-container",
+        "css": "div.professional-name div.name",
+        "xpath": "//div[contains(@class, 'professional-name')]//div[contains(@class, 'name')]",
         "attribute": "text",
-        "$comment": "Verificado que existe 'Profesional' en HTML",
+        "$comment": "Validado: <div class='professional-name'><div class='name'>Profesional</div>",
         "mapping": {
           "particular": "private",
           "profesional": "agency",
@@ -161,11 +163,8 @@
         }
       },
       "phone": {
-        "css": "a.phone-btn, button[data-phone]",
-        "attribute": "href",
-        "fallback_attribute": "data-phone",
-        "transform": "extract_phone",
-        "$comment": "Telefono puede requerir interaccion JS - verificar"
+        "$comment": "No extraer - proteccion de datos. Usar enlace al anuncio en su lugar.",
+        "enabled": false
       }
     },
     "images": {
