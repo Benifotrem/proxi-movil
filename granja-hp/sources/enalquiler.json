@@ -1,0 +1,194 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "Configuracion de extraccion para Enalquiler. Portal especializado en alquiler. Selectores estimados - requiere validacion.",
+  "portal": {
+    "id": "enalquiler",
+    "name": "Enalquiler",
+    "base_url": "https://www.enalquiler.com",
+    "rate_limit_seconds": 10,
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Safari/537.36"
+  },
+  "maturity": {
+    "level": "unvalidated",
+    "listing_coverage": null,
+    "search_coverage": null,
+    "last_validated": null,
+    "notes": "Config base sin validar. Portal especializado en alquiler. Selectores estimados."
+  },
+  "search": {
+    "url_template": "{base_url}/alquiler/{property_type}/{location}",
+    "operations": {
+      "rent": "alquiler"
+    },
+    "property_types": {
+      "apartment": "pisos",
+      "house": "casas",
+      "room": "habitaciones",
+      "studio": "estudios"
+    },
+    "pagination": {
+      "param": "pagina",
+      "start": 1,
+      "max_pages": 30
+    },
+    "listing_selector": {
+      "css": "article.property-item",
+      "xpath": "//article[contains(@class, 'property-item')]",
+      "status": "estimated"
+    },
+    "listing_url_selector": {
+      "css": "a.property-link",
+      "attribute": "href",
+      "status": "estimated"
+    },
+    "next_page_selector": {
+      "css": "a.pagination-next",
+      "xpath": "//a[contains(@class, 'pagination-next')]",
+      "status": "estimated"
+    }
+  },
+  "listing": {
+    "url_pattern": "^https://www\\.enalquiler\\.com/.+/\\d+",
+    "fields": {
+      "source_id": {
+        "type": "regex",
+        "pattern": "/(\\d+)/?$",
+        "source": "url"
+      },
+      "title": {
+        "css": "h1.property-title",
+        "xpath": "//h1[contains(@class, 'property-title')]",
+        "attribute": "text",
+        "status": "estimated"
+      },
+      "price": {
+        "css": "span.property-price",
+        "xpath": "//span[contains(@class, 'property-price')]",
+        "attribute": "text",
+        "transform": "parse_price",
+        "fallback": "jsonld",
+        "status": "estimated"
+      },
+      "currency": {
+        "default": "EUR"
+      },
+      "address": {
+        "css": "span.property-location",
+        "xpath": "//span[contains(@class, 'property-location')]",
+        "attribute": "text",
+        "fallback": "jsonld",
+        "jsonld_path": "address.streetAddress",
+        "status": "estimated"
+      },
+      "lat": {
+        "source": "jsonld",
+        "jsonld_path": "geo.latitude",
+        "transform": "parse_float"
+      },
+      "lng": {
+        "source": "jsonld",
+        "jsonld_path": "geo.longitude",
+        "transform": "parse_float"
+      },
+      "area_m2": {
+        "css": "span.property-surface",
+        "xpath": "//span[contains(@class, 'property-surface')]",
+        "attribute": "text",
+        "transform": "parse_area",
+        "fallback": "jsonld",
+        "jsonld_path": "floorSize.value",
+        "status": "estimated"
+      },
+      "bedrooms": {
+        "css": "span.property-rooms",
+        "xpath": "//span[contains(@class, 'property-rooms')]",
+        "attribute": "text",
+        "transform": "parse_int",
+        "fallback": "jsonld",
+        "jsonld_path": "numberOfRooms",
+        "status": "estimated"
+      },
+      "bathrooms": {
+        "css": "span.property-bathrooms",
+        "xpath": "//span[contains(@class, 'property-bathrooms')]",
+        "attribute": "text",
+        "transform": "parse_int",
+        "fallback": "jsonld",
+        "status": "estimated"
+      },
+      "property_type": {
+        "css": "h1.property-title",
+        "attribute": "text",
+        "mapping": {
+          "piso": "apartment",
+          "apartamento": "apartment",
+          "atico": "apartment",
+          "estudio": "apartment",
+          "habitacion": "room",
+          "casa": "house",
+          "chalet": "house",
+          "adosado": "house"
+        },
+        "status": "estimated"
+      },
+      "operation_type": {
+        "default": "rent"
+      },
+      "description": {
+        "css": "div.property-description",
+        "xpath": "//div[contains(@class, 'property-description')]",
+        "attribute": "text",
+        "status": "estimated"
+      },
+      "advertiser_name": {
+        "css": "span.advertiser-name",
+        "xpath": "//span[contains(@class, 'advertiser-name')]",
+        "attribute": "text",
+        "status": "estimated"
+      },
+      "advertiser_type": {
+        "css": "span.advertiser-type",
+        "attribute": "text",
+        "mapping": {
+          "particular": "private",
+          "propietario": "private",
+          "profesional": "agency",
+          "agencia": "agency",
+          "inmobiliaria": "agency"
+        },
+        "status": "estimated"
+      },
+      "phone": {
+        "enabled": false,
+        "$comment": "Deshabilitado por RGPD/LOPDGDD. Usar enlace al anuncio como referencia de contacto."
+      }
+    },
+    "images": {
+      "container_selector": {
+        "css": "div.property-gallery img",
+        "xpath": "//div[contains(@class, 'property-gallery')]//img",
+        "status": "estimated"
+      },
+      "url_attribute": "src",
+      "fallback_attributes": ["data-src", "data-lazy-src"],
+      "primary_index": 0,
+      "max_images": 20
+    }
+  },
+  "jsonld": {
+    "enabled": true,
+    "types": ["RealEstateListing", "Product", "Place", "Residence", "Apartment", "House"]
+  },
+  "anti_bot": {
+    "challenge_patterns": [
+      "captcha",
+      "challenge",
+      "verify you are human",
+      "access denied",
+      "too many requests",
+      "blocked",
+      "robot"
+    ],
+    "blocked_status_codes": [403, 429, 503, 520, 521, 522, 523, 524]
+  }
+}

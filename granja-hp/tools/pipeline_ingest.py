@@ -520,11 +520,16 @@ def ingest_from_file(
     portal: str,
     source_url: str,
     db_path: str = DEFAULT_DB_PATH,
-    portal_config: Optional[dict] = None
+    portal_config: Optional[dict] = None,
+    captured_at: Optional[str] = None
 ) -> Tuple[bool, dict]:
     """
     Load HTML from file, extract data, and ingest into tracker.
     Returns (success, result_dict).
+
+    Args:
+        captured_at: Optional ISO timestamp for historical ingestion.
+                    If not provided, uses current time.
     """
     # Load HTML
     html, error = load_html_from_file(file_path)
@@ -553,27 +558,33 @@ def ingest_from_file(
             "file": file_path
         }
 
-    # Build snapshot
-    snapshot = ListingSnapshot(
-        portal=portal,
-        source_id=str(data.get('source_id')),
-        source_url=source_url,
-        title=data.get('title'),
-        price=data.get('price'),
-        currency=data.get('currency', 'EUR'),
-        address=data.get('address'),
-        lat=data.get('lat'),
-        lng=data.get('lng'),
-        area_m2=data.get('area_m2'),
-        bedrooms=data.get('bedrooms'),
-        bathrooms=data.get('bathrooms'),
-        property_type=data.get('property_type'),
-        operation_type=data.get('operation_type'),
-        description=data.get('description'),
-        image_urls=data.get('image_urls', []),
-        advertiser_name=data.get('advertiser_name'),
-        advertiser_type=data.get('advertiser_type')
-    )
+    # Build snapshot with optional captured_at for historical data
+    snapshot_kwargs = {
+        "portal": portal,
+        "source_id": str(data.get('source_id')),
+        "source_url": source_url,
+        "title": data.get('title'),
+        "price": data.get('price'),
+        "currency": data.get('currency', 'EUR'),
+        "address": data.get('address'),
+        "lat": data.get('lat'),
+        "lng": data.get('lng'),
+        "area_m2": data.get('area_m2'),
+        "bedrooms": data.get('bedrooms'),
+        "bathrooms": data.get('bathrooms'),
+        "property_type": data.get('property_type'),
+        "operation_type": data.get('operation_type'),
+        "description": data.get('description'),
+        "image_urls": data.get('image_urls', []),
+        "advertiser_name": data.get('advertiser_name'),
+        "advertiser_type": data.get('advertiser_type'),
+    }
+
+    # Add captured_at if provided (for historical/retrospective ingestion)
+    if captured_at:
+        snapshot_kwargs["captured_at"] = captured_at
+
+    snapshot = ListingSnapshot(**snapshot_kwargs)
 
     # Ingest into tracker
     db = ListingTrackerDB(db_path)
@@ -799,6 +810,7 @@ def main():
     ingest_parser.add_argument("--source-url", "-u", required=True, help="Original listing URL")
     ingest_parser.add_argument("--config", "-c", help="Portal config JSON file")
     ingest_parser.add_argument("--db", default=DEFAULT_DB_PATH, help="Database path")
+    ingest_parser.add_argument("--captured-at", help="ISO timestamp for historical ingestion (e.g., 2026-12-01T10:00:00)")
     ingest_parser.add_argument("--pretty", action="store_true", help="Pretty-print JSON")
 
     # Batch command
@@ -842,7 +854,8 @@ def main():
             args.portal,
             args.source_url,
             args.db,
-            portal_config
+            portal_config,
+            captured_at=getattr(args, 'captured_at', None)
         )
 
         indent = 2 if args.pretty else None

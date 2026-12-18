@@ -42,7 +42,7 @@ import re
 import sqlite3
 import sys
 from dataclasses import dataclass, asdict, field
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional, List, Dict, Any, Tuple
 from contextlib import contextmanager
@@ -75,9 +75,16 @@ class ListingSnapshot:
     description: Optional[str] = None
     image_urls: List[str] = field(default_factory=list)
     advertiser_name: Optional[str] = None
-    advertiser_type: Optional[str] = None
+    advertiser_type: Optional[str] = None  # Raw value from portal (particular, profesional, etc.)
     raw_data: Optional[dict] = None
     captured_at: Optional[str] = None  # ISO format
+    # Seller type signal (heuristic, not guaranteed - for analysis purposes)
+    # Values: private | agency | unknown
+    seller_type_signal: Optional[str] = None
+    # Confidence: high (explicit in portal) | medium (inferred from name/patterns) | low (default/guess)
+    seller_signal_confidence: Optional[str] = None
+    # Evidence explaining how the signal was determined
+    seller_signal_evidence: Optional[str] = None
     # Cached hashes (populated from DB when description/images not loaded)
     _cached_description_hash: Optional[str] = field(default=None, repr=False)
     _cached_images_hash: Optional[str] = field(default=None, repr=False)
@@ -119,6 +126,56 @@ class ListingSnapshot:
         addr = re.sub(r'\b(bajo|entreplanta|entresuelo|principal|pral)\b', '', addr)
         return addr.strip()
 
+    def derive_seller_signal(self) -> Tuple[str, str, str]:
+        """
+        Derive seller_type_signal from available data.
+        Returns (signal, confidence, evidence).
+
+        NOTE: This is a HEURISTIC signal, not a guaranteed classification.
+        Some portals don't expose seller type explicitly.
+        """
+        # If already set, use existing
+        if self.seller_type_signal:
+            return (
+                self.seller_type_signal,
+                self.seller_signal_confidence or "medium",
+                self.seller_signal_evidence or "explicit_value"
+            )
+
+        # Try to derive from advertiser_type
+        if self.advertiser_type:
+            adv_lower = self.advertiser_type.lower()
+
+            # Private seller indicators
+            private_keywords = ['particular', 'private', 'propietario', 'owner', 'privado']
+            for kw in private_keywords:
+                if kw in adv_lower:
+                    return ("private", "high", f"advertiser_type contains '{kw}'")
+
+            # Agency indicators
+            agency_keywords = ['agencia', 'agency', 'inmobiliaria', 'profesional', 'professional',
+                             'promotor', 'empresa', 'company', 'real estate']
+            for kw in agency_keywords:
+                if kw in adv_lower:
+                    return ("agency", "high", f"advertiser_type contains '{kw}'")
+
+        # Try to infer from advertiser_name patterns
+        if self.advertiser_name:
+            name_lower = self.advertiser_name.lower()
+
+            # Agency name patterns (S.L., S.A., Inmobiliaria, etc.)
+            agency_patterns = [
+                r'\bs\.?l\.?\b', r'\bs\.?a\.?\b', r'\bs\.?l\.?u\.?\b',
+                r'inmobiliaria', r'agencia', r'fincas', r'gestiones',
+                r'properties', r'real estate', r'consulting'
+            ]
+            for pattern in agency_patterns:
+                if re.search(pattern, name_lower):
+                    return ("agency", "medium", f"advertiser_name matches pattern '{pattern}'")
+
+        # Default: unknown
+        return ("unknown", "low", "no_explicit_indicator")
+
     def to_dict(self) -> dict:
         d = asdict(self)
         # Remove internal cached fields
@@ -128,6 +185,12 @@ class ListingSnapshot:
         d['description_hash'] = self.description_hash
         d['images_hash'] = self.images_hash
         d['normalized_address'] = self.normalized_address
+        # Add derived seller signal if not already set
+        if not d.get('seller_type_signal'):
+            signal, confidence, evidence = self.derive_seller_signal()
+            d['seller_type_signal'] = signal
+            d['seller_signal_confidence'] = confidence
+            d['seller_signal_evidence'] = evidence
         return d
 
     @classmethod
@@ -203,6 +266,10 @@ class ExportRecord:
     duplicate_portals: str  # comma-separated
     duplicate_urls: str  # comma-separated, RGPD reference
     action_recommendation: str
+    # Seller type signal - heuristic, not guaranteed (see seller_signal_evidence)
+    seller_type_signal: str = "unknown"  # private | agency | unknown
+    seller_signal_confidence: str = "low"  # high | medium | low
+    seller_signal_evidence: str = ""  # Explanation of how signal was determined
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -216,7 +283,8 @@ class ExportRecord:
             "price_delta_pct", "price_drops_count", "price_increases_count",
             "description_changes", "image_hash_changes", "status", "friction_score",
             "duplicates_count", "duplicate_portals", "duplicate_urls",
-            "action_recommendation"
+            "action_recommendation", "seller_type_signal", "seller_signal_confidence",
+            "seller_signal_evidence"
         ]
 
     def to_csv_row(self) -> List[Any]:
@@ -228,7 +296,9 @@ class ExportRecord:
             self.price_drops_count, self.price_increases_count,
             self.description_changes, self.image_hash_changes, self.status,
             self.friction_score, self.duplicates_count, self.duplicate_portals,
-            self.duplicate_urls, self.action_recommendation
+            self.duplicate_urls, self.action_recommendation,
+            self.seller_type_signal, self.seller_signal_confidence,
+            self.seller_signal_evidence
         ]
 
 
@@ -258,6 +328,9 @@ class ListingTrackerDB:
         image_count INTEGER,
         advertiser_name TEXT,
         advertiser_type TEXT,
+        seller_type_signal TEXT,
+        seller_signal_confidence TEXT,
+        seller_signal_evidence TEXT,
         captured_at TEXT NOT NULL,
         raw_json TEXT,
         UNIQUE(portal, source_id, captured_at)
@@ -323,28 +396,34 @@ class ListingTrackerDB:
                 return False, []
 
             # Insert new snapshot
+            # Derive seller signal if not explicitly set
+            seller_signal, seller_confidence, seller_evidence = snapshot.derive_seller_signal()
+
             conn.execute(
-                """INSERT INTO snapshots (
-                    portal, source_id, source_url, title, price, currency,
-                    address, normalized_address, lat, lng, area_m2,
-                    bedrooms, bathrooms, property_type, operation_type,
-                    description_hash, images_hash, image_count,
-                    advertiser_name, advertiser_type, captured_at, raw_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (
-                    snapshot.portal, snapshot.source_id, snapshot.source_url,
-                    snapshot.title, snapshot.price, snapshot.currency,
-                    snapshot.address, snapshot.normalized_address,
-                    snapshot.lat, snapshot.lng, snapshot.area_m2,
-                    snapshot.bedrooms, snapshot.bathrooms,
-                    snapshot.property_type, snapshot.operation_type,
-                    snapshot.description_hash, snapshot.images_hash,
-                    len(snapshot.image_urls) if snapshot.image_urls else 0,
-                    snapshot.advertiser_name, snapshot.advertiser_type,
-                    snapshot.captured_at,
-                    json.dumps(snapshot.raw_data) if snapshot.raw_data else None
+                    """INSERT INTO snapshots (
+                        portal, source_id, source_url, title, price, currency,
+                        address, normalized_address, lat, lng, area_m2,
+                        bedrooms, bathrooms, property_type, operation_type,
+                        description_hash, images_hash, image_count,
+                        advertiser_name, advertiser_type,
+                        seller_type_signal, seller_signal_confidence, seller_signal_evidence,
+                        captured_at, raw_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (
+                        snapshot.portal, snapshot.source_id, snapshot.source_url,
+                        snapshot.title, snapshot.price, snapshot.currency,
+                        snapshot.address, snapshot.normalized_address,
+                        snapshot.lat, snapshot.lng, snapshot.area_m2,
+                        snapshot.bedrooms, snapshot.bathrooms,
+                        snapshot.property_type, snapshot.operation_type,
+                        snapshot.description_hash, snapshot.images_hash,
+                        len(snapshot.image_urls) if snapshot.image_urls else 0,
+                        snapshot.advertiser_name, snapshot.advertiser_type,
+                        seller_signal, seller_confidence, seller_evidence,
+                        snapshot.captured_at,
+                        json.dumps(snapshot.raw_data) if snapshot.raw_data else None
+                    )
                 )
-            )
 
         # Detect changes if we have a previous snapshot
         if prev:
@@ -532,6 +611,9 @@ class ListingTrackerDB:
             operation_type=row['operation_type'],
             advertiser_name=row['advertiser_name'],
             advertiser_type=row['advertiser_type'],
+            seller_type_signal=row['seller_type_signal'] if 'seller_type_signal' in row.keys() else None,
+            seller_signal_confidence=row['seller_signal_confidence'] if 'seller_signal_confidence' in row.keys() else None,
+            seller_signal_evidence=row['seller_signal_evidence'] if 'seller_signal_evidence' in row.keys() else None,
             captured_at=row['captured_at'],
             image_urls=[],  # Not stored in DB row
             _cached_description_hash=row['description_hash'],
@@ -883,6 +965,9 @@ class ListingTrackerDB:
             price_delta_pct=price_delta_pct
         )
 
+        # Get seller signal from latest snapshot (derive if not already set)
+        seller_signal, seller_confidence, seller_evidence = latest.derive_seller_signal()
+
         return ExportRecord(
             portal=portal,
             source_id=source_id,
@@ -903,7 +988,10 @@ class ListingTrackerDB:
             duplicates_count=duplicates_count,
             duplicate_portals=duplicate_portals,
             duplicate_urls=duplicate_urls,
-            action_recommendation=action
+            action_recommendation=action,
+            seller_type_signal=seller_signal,
+            seller_signal_confidence=seller_confidence,
+            seller_signal_evidence=seller_evidence
         )
 
     @staticmethod
@@ -1279,6 +1367,42 @@ def run_tests():
             tests_passed += 1
         else:
             print(f"  FAIL: ExportRecord not RGPD compliant")
+            tests_failed += 1
+
+        # Test 14: Seller signal derivation
+        print("Test 14: Seller signal derivation")
+        test_cases = [
+            # (advertiser_type, advertiser_name, expected_signal, expected_confidence)
+            ("agencia", "Fincas Madrid", "agency", "high"),
+            ("particular", "Juan", "private", "high"),
+            (None, "Inmobiliaria Martinez S.L.", "agency", "medium"),
+            ("propietario", "Maria", "private", "high"),
+            (None, None, "unknown", "low"),
+        ]
+        seller_tests_passed = 0
+        for adv_type, adv_name, exp_signal, exp_conf in test_cases:
+            test_snap = ListingSnapshot(
+                portal="test",
+                source_id="seller_test",
+                source_url="https://example.com/test",
+                title="Test",
+                price=100000,
+                currency="EUR",
+                address="Test Address",
+                advertiser_type=adv_type,
+                advertiser_name=adv_name,
+                captured_at=datetime.now(timezone.utc).isoformat()
+            )
+            signal, confidence, _ = test_snap.derive_seller_signal()
+            if signal == exp_signal and confidence == exp_conf:
+                seller_tests_passed += 1
+            else:
+                print(f"    FAIL: type={adv_type}, name={adv_name} -> got ({signal}, {confidence}), expected ({exp_signal}, {exp_conf})")
+        if seller_tests_passed == len(test_cases):
+            print(f"  PASS: All {len(test_cases)} seller signal derivations correct")
+            tests_passed += 1
+        else:
+            print(f"  FAIL: {len(test_cases) - seller_tests_passed}/{len(test_cases)} seller signal tests failed")
             tests_failed += 1
 
         # Summary
