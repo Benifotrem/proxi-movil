@@ -1,0 +1,206 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "Configuracion de extraccion para Pisos.com. Selectores estimados - requiere validacion.",
+  "portal": {
+    "id": "pisos_com",
+    "name": "Pisos.com",
+    "base_url": "https://www.pisos.com",
+    "rate_limit_seconds": 10,
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Safari/537.36"
+  },
+  "maturity": {
+    "level": "unvalidated",
+    "listing_coverage": null,
+    "search_coverage": null,
+    "last_validated": null,
+    "notes": "Config base sin validar. Selectores estimados de estructura tipica de portales inmobiliarios."
+  },
+  "search": {
+    "url_template": "{base_url}/{operation}/{property_type}/{location}/",
+    "operations": {
+      "sale": "venta",
+      "rent": "alquiler"
+    },
+    "property_types": {
+      "apartment": "pisos",
+      "house": "casas",
+      "commercial": "locales",
+      "office": "oficinas",
+      "land": "terrenos",
+      "garage": "garajes"
+    },
+    "pagination": {
+      "param": "pagina",
+      "start": 1,
+      "max_pages": 30
+    },
+    "listing_selector": {
+      "css": "div.ad-preview",
+      "xpath": "//div[contains(@class, 'ad-preview')]",
+      "status": "estimated"
+    },
+    "listing_url_selector": {
+      "css": "a.ad-preview__title",
+      "attribute": "href",
+      "status": "estimated"
+    },
+    "next_page_selector": {
+      "css": "a.pagination__next",
+      "xpath": "//a[contains(@class, 'pagination__next')]",
+      "status": "estimated"
+    }
+  },
+  "listing": {
+    "url_pattern": "^https://www\\.pisos\\.com/.+/\\d+/",
+    "fields": {
+      "source_id": {
+        "type": "regex",
+        "pattern": "/(\\d+)/?$",
+        "source": "url"
+      },
+      "title": {
+        "css": "h1.maindata__title",
+        "xpath": "//h1[contains(@class, 'maindata__title')]",
+        "attribute": "text",
+        "status": "estimated"
+      },
+      "price": {
+        "css": "span.maindata__price",
+        "xpath": "//span[contains(@class, 'maindata__price')]",
+        "attribute": "text",
+        "transform": "parse_price",
+        "fallback": "jsonld",
+        "status": "estimated"
+      },
+      "currency": {
+        "default": "EUR"
+      },
+      "address": {
+        "css": "span.maindata__location",
+        "xpath": "//span[contains(@class, 'maindata__location')]",
+        "attribute": "text",
+        "fallback": "jsonld",
+        "jsonld_path": "address.streetAddress",
+        "status": "estimated"
+      },
+      "lat": {
+        "source": "jsonld",
+        "jsonld_path": "geo.latitude",
+        "transform": "parse_float"
+      },
+      "lng": {
+        "source": "jsonld",
+        "jsonld_path": "geo.longitude",
+        "transform": "parse_float"
+      },
+      "area_m2": {
+        "css": "span.maindata__surface",
+        "xpath": "//span[contains(@class, 'maindata__surface')]",
+        "attribute": "text",
+        "transform": "parse_area",
+        "fallback": "jsonld",
+        "jsonld_path": "floorSize.value",
+        "status": "estimated"
+      },
+      "bedrooms": {
+        "css": "span.maindata__rooms",
+        "xpath": "//span[contains(@class, 'maindata__rooms')]",
+        "attribute": "text",
+        "transform": "parse_int",
+        "fallback": "jsonld",
+        "jsonld_path": "numberOfRooms",
+        "status": "estimated"
+      },
+      "bathrooms": {
+        "css": "span.maindata__bathrooms",
+        "xpath": "//span[contains(@class, 'maindata__bathrooms')]",
+        "attribute": "text",
+        "transform": "parse_int",
+        "fallback": "jsonld",
+        "status": "estimated"
+      },
+      "property_type": {
+        "css": "h1.maindata__title",
+        "attribute": "text",
+        "mapping": {
+          "piso": "apartment",
+          "apartamento": "apartment",
+          "atico": "apartment",
+          "duplex": "apartment",
+          "estudio": "apartment",
+          "casa": "house",
+          "chalet": "house",
+          "adosado": "house",
+          "local": "commercial",
+          "oficina": "office",
+          "terreno": "land",
+          "garaje": "garage"
+        },
+        "status": "estimated"
+      },
+      "operation_type": {
+        "type": "regex",
+        "pattern": "/(venta|alquiler)/",
+        "source": "url",
+        "mapping": {
+          "venta": "sale",
+          "alquiler": "rent"
+        }
+      },
+      "description": {
+        "css": "div.description__content",
+        "xpath": "//div[contains(@class, 'description__content')]",
+        "attribute": "text",
+        "status": "estimated"
+      },
+      "advertiser_name": {
+        "css": "span.owner__name",
+        "xpath": "//span[contains(@class, 'owner__name')]",
+        "attribute": "text",
+        "status": "estimated"
+      },
+      "advertiser_type": {
+        "css": "span.owner__type",
+        "attribute": "text",
+        "mapping": {
+          "particular": "private",
+          "profesional": "agency",
+          "agencia": "agency",
+          "inmobiliaria": "agency"
+        },
+        "status": "estimated"
+      },
+      "phone": {
+        "enabled": false,
+        "$comment": "Deshabilitado por RGPD/LOPDGDD. Usar enlace al anuncio como referencia de contacto."
+      }
+    },
+    "images": {
+      "container_selector": {
+        "css": "div.gallery img",
+        "xpath": "//div[contains(@class, 'gallery')]//img",
+        "status": "estimated"
+      },
+      "url_attribute": "src",
+      "fallback_attributes": ["data-src", "data-lazy-src"],
+      "primary_index": 0,
+      "max_images": 20
+    }
+  },
+  "jsonld": {
+    "enabled": true,
+    "types": ["RealEstateListing", "Product", "Place", "Residence", "Apartment", "House"]
+  },
+  "anti_bot": {
+    "challenge_patterns": [
+      "captcha",
+      "challenge",
+      "verify you are human",
+      "access denied",
+      "too many requests",
+      "blocked",
+      "robot"
+    ],
+    "blocked_status_codes": [403, 429, 503, 520, 521, 522, 523, 524]
+  }
+}

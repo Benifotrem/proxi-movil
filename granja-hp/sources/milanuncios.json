@@ -6,9 +6,14 @@
     "name": "Milanuncios Inmobiliaria",
     "base_url": "https://www.milanuncios.com",
     "rate_limit_seconds": 10,
-    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Safari/537.36",
-    "anti_bot_active": true,
-    "$comment": "Cloudflare/CAPTCHA activo (HTTP 403) - requiere cookies de sesion valida o headless browser con bypass"
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Safari/537.36"
+  },
+  "maturity": {
+    "level": "anti_bot_blocked",
+    "listing_coverage": null,
+    "search_coverage": null,
+    "last_validated": null,
+    "notes": "Cloudflare/CAPTCHA activo (HTTP 403). Requiere cookies de sesion valida o headless browser con bypass."
   },
   "search": {
     "url_template": "{base_url}/{category}/?fromSearch=1&provincia={province}&cp={postal_code}",
@@ -209,10 +214,8 @@
         }
       },
       "phone": {
-        "css": "button.ma-AdDetail-phoneButton",
-        "attribute": "data-phone",
-        "transform": "extract_phone",
-        "$comment": "Telefono puede requerir interaccion JS"
+        "enabled": false,
+        "$comment": "Deshabilitado por RGPD/LOPDGDD. Usar enlace al anuncio como referencia de contacto."
       }
     },
     "images": {

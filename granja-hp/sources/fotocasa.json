@@ -6,9 +6,14 @@
     "name": "Fotocasa",
     "base_url": "https://www.fotocasa.es",
     "rate_limit_seconds": 10,
-    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Safari/537.36",
-    "requires_js": true,
-    "$comment": "El HTML estatico no contiene listings - todo se carga via JavaScript"
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Safari/537.36"
+  },
+  "maturity": {
+    "level": "requires_js",
+    "listing_coverage": null,
+    "search_coverage": null,
+    "last_validated": null,
+    "notes": "SPA React pura. HTML estatico no contiene listings - requiere Playwright para extraccion."
   },
   "search": {
     "url_template": "{base_url}/{operation}/{property_type}/{location}/l",
@@ -167,10 +172,8 @@
         }
       },
       "phone": {
-        "css": "a.re-ContactDetail-phone, button[data-phone]",
-        "attribute": "href",
-        "fallback_attribute": "data-phone",
-        "transform": "extract_phone"
+        "enabled": false,
+        "$comment": "Deshabilitado por RGPD/LOPDGDD. Usar enlace al anuncio como referencia de contacto."
       }
     },
     "images": {

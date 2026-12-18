@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "portal-config-schema",
+  "$comment": "Esquema de referencia para configs de portales inmobiliarios. No es validador estricto, sino documentacion viva.",
+
+  "definitions": {
+    "maturity_level": {
+      "type": "string",
+      "enum": [
+        "search_validated",
+        "listing_validated",
+        "requires_js",
+        "anti_bot_blocked",
+        "unvalidated"
+      ],
+      "description": "Nivel de madurez del config: search_validated (busqueda+ficha OK), listing_validated (solo ficha OK), requires_js (SPA/JS obligatorio), anti_bot_blocked (Cloudflare/CAPTCHA activo), unvalidated (config base sin probar)"
+    },
+
+    "maturity_block": {
+      "type": "object",
+      "properties": {
+        "level": { "$ref": "#/definitions/maturity_level" },
+        "listing_coverage": {
+          "type": ["string", "null"],
+          "description": "Porcentaje de campos de ficha validados (ej: '91%') o null si no validado"
+        },
+        "search_coverage": {
+          "type": ["string", "null"],
+          "description": "Porcentaje de selectores de busqueda validados o null si no validado"
+        },
+        "last_validated": {
+          "type": ["string", "null"],
+          "format": "date",
+          "description": "Fecha de ultima validacion (YYYY-MM-DD) o null si nunca validado"
+        },
+        "notes": {
+          "type": "string",
+          "description": "Notas adicionales sobre el estado de validacion"
+        }
+      },
+      "required": ["level"]
+    },
+
+    "phone_policy": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "const": false,
+          "description": "Siempre false por cumplimiento RGPD/LOPDGDD"
+        },
+        "$comment": {
+          "type": "string"
+        }
+      },
+      "description": "Politica de extraccion de telefonos: deshabilitado por proteccion de datos. Usar enlace al anuncio como referencia de contacto."
+    }
+  },
+
+  "privacy_policy": {
+    "$comment": "RGPD/LOPDGDD: No se extraen numeros de telefono. El enlace al anuncio es la referencia principal de contacto y trazabilidad."
+  }
+}

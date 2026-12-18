@@ -8,6 +8,13 @@
     "rate_limit_seconds": 10,
     "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Safari/537.36"
   },
+  "maturity": {
+    "level": "listing_validated",
+    "listing_coverage": "91%",
+    "search_coverage": null,
+    "last_validated": "2026-12-18",
+    "notes": "Ficha validada con /tmp/anuncio.html. Busqueda marcada requires_browser por bloqueo anti-bot en curl."
+  },
   "search": {
     "url_template": "{base_url}/{operation}-viviendas/{location}/con-precio-hasta_{max_price},precio-desde_{min_price}/",
     "url_template_postal": "{base_url}/{operation}-viviendas/{province}/con-codigo-postal_{postal_code}/",
