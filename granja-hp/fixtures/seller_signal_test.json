@@ -1,0 +1,117 @@
+{
+  "$comment": "Test fixture for seller_type_signal derivation - Phase 4 validation",
+  "test_cases": [
+    {
+      "id": "agency_explicit",
+      "description": "Agency detected via explicit advertiser_type",
+      "input": {
+        "portal": "idealista",
+        "source_id": "12345",
+        "advertiser_type": "agencia",
+        "advertiser_name": "Fincas Barcelona"
+      },
+      "expected": {
+        "seller_type_signal": "agency",
+        "seller_signal_confidence": "high"
+      }
+    },
+    {
+      "id": "private_explicit",
+      "description": "Private seller via explicit advertiser_type",
+      "input": {
+        "portal": "fotocasa",
+        "source_id": "67890",
+        "advertiser_type": "particular",
+        "advertiser_name": "Juan"
+      },
+      "expected": {
+        "seller_type_signal": "private",
+        "seller_signal_confidence": "high"
+      }
+    },
+    {
+      "id": "agency_name_sl",
+      "description": "Agency detected via S.L. in name",
+      "input": {
+        "portal": "habitaclia",
+        "source_id": "11111",
+        "advertiser_type": null,
+        "advertiser_name": "Inmobiliaria Martinez S.L."
+      },
+      "expected": {
+        "seller_type_signal": "agency",
+        "seller_signal_confidence": "medium"
+      }
+    },
+    {
+      "id": "agency_name_inmobiliaria",
+      "description": "Agency detected via 'inmobiliaria' keyword",
+      "input": {
+        "portal": "pisos_com",
+        "source_id": "22222",
+        "advertiser_type": null,
+        "advertiser_name": "Inmobiliaria Levante"
+      },
+      "expected": {
+        "seller_type_signal": "agency",
+        "seller_signal_confidence": "medium"
+      }
+    },
+    {
+      "id": "unknown_no_data",
+      "description": "Unknown when no advertiser info",
+      "input": {
+        "portal": "milanuncios",
+        "source_id": "33333",
+        "advertiser_type": null,
+        "advertiser_name": null
+      },
+      "expected": {
+        "seller_type_signal": "unknown",
+        "seller_signal_confidence": "low"
+      }
+    },
+    {
+      "id": "private_propietario",
+      "description": "Private seller via 'propietario' keyword",
+      "input": {
+        "portal": "enalquiler",
+        "source_id": "44444",
+        "advertiser_type": "propietario",
+        "advertiser_name": "Maria Garcia"
+      },
+      "expected": {
+        "seller_type_signal": "private",
+        "seller_signal_confidence": "high"
+      }
+    },
+    {
+      "id": "agency_profesional",
+      "description": "Agency via 'profesional' advertiser type",
+      "input": {
+        "portal": "yaencontre",
+        "source_id": "55555",
+        "advertiser_type": "profesional",
+        "advertiser_name": "Vivienda Feliz"
+      },
+      "expected": {
+        "seller_type_signal": "agency",
+        "seller_signal_confidence": "high"
+      }
+    },
+    {
+      "id": "unknown_ambiguous_name",
+      "description": "Unknown when name is ambiguous",
+      "input": {
+        "portal": "tucasa",
+        "source_id": "66666",
+        "advertiser_type": null,
+        "advertiser_name": "Carlos"
+      },
+      "expected": {
+        "seller_type_signal": "unknown",
+        "seller_signal_confidence": "low"
+      }
+    }
+  ]
+}
