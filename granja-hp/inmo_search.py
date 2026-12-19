@@ -33,11 +33,42 @@ from typing import Optional, List, Dict, Any
 SCRIPT_DIR = Path(__file__).parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
-from inmo_worker import (
-    extract_listing, load_source_config, url_permitida,
-    descargar, Salida, ErrorRed, _esperar_turno,
-    MODEMS, DOMAIN_DELAY
-)
+# Lazy imports to avoid circular dependency with inmo_worker
+_worker_module = None
+
+
+def _get_worker():
+    """Lazy import of inmo_worker to avoid circular dependency."""
+    global _worker_module
+    if _worker_module is None:
+        import inmo_worker
+        _worker_module = inmo_worker
+    return _worker_module
+
+
+def load_source_config(source: str) -> dict:
+    """Load source config (delegated to inmo_worker)."""
+    return _get_worker().load_source_config(source)
+
+
+def url_permitida(url: str) -> bool:
+    """Check if URL is allowed (delegated to inmo_worker)."""
+    return _get_worker().url_permitida(url)
+
+
+def descargar(url: str, salida: tuple):
+    """Download URL (delegated to inmo_worker)."""
+    return _get_worker().descargar(url, salida)
+
+
+def _esperar_turno(domain: str):
+    """Wait for rate limit (delegated to inmo_worker)."""
+    return _get_worker()._esperar_turno(domain)
+
+
+def extract_listing(html: str, url: str, config: dict) -> dict:
+    """Extract listing data (delegated to inmo_worker)."""
+    return _get_worker().extract_listing(html, url, config)
 
 try:
     from listing_tracker import ListingSnapshot, ListingTrackerDB, DEFAULT_DB_PATH
@@ -182,6 +213,16 @@ def parse_search_results(html: str, url: str, config: dict) -> List[Dict]:
                 results.append({"url": listing_url})
 
     return results
+
+
+def extract_listing_urls(html: str, config: dict) -> List[str]:
+    """Extract listing URLs from search results HTML.
+
+    Wrapper for parse_search_results that returns just URLs.
+    Used by inmo_worker.py for scrape_zone tasks.
+    """
+    results = parse_search_results(html, "", config)
+    return [r["url"] for r in results if r.get("url")]
 
 
 def search_listings(

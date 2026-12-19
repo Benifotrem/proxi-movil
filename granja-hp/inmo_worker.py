@@ -38,6 +38,17 @@ except ImportError:
 
 import inmo_matcher  # noqa: E402
 
+# Importar nuevos modulos de la suite inmobiliaria
+try:
+    import inmo_search
+    import inmo_position
+    import inmo_ai
+    import inmo_portfolio
+    HAS_INMO_SUITE = True
+except ImportError as e:
+    HAS_INMO_SUITE = False
+    print(f"inmo_worker: modulos inmo_* no disponibles: {e}", flush=True)
+
 # Intentar importar captura para reutilizar funciones SSRF y descarga
 try:
     import captura
@@ -454,9 +465,13 @@ def _esperar_turno(dominio: str, delay: float = None):
 # --------------------------------------------------------------------------- Procesamiento de tareas
 
 def process_scrape_zone(task: dict, salida: tuple, resolver=socket.getaddrinfo) -> dict:
-    """Procesa una tarea de tipo scrape_zone."""
+    """Procesa una tarea de tipo scrape_zone usando inmo_search."""
     payload = task.get("payload", {})
     source = payload.get("source")
+    postal_code = payload.get("postal_code")
+    only_private = payload.get("only_private", True)
+    search_params = payload.get("search_params", {})
+
     if not source:
         return {"status": "failed", "error": "missing_source"}
 
@@ -465,14 +480,63 @@ def process_scrape_zone(task: dict, salida: tuple, resolver=socket.getaddrinfo) 
     except (FileNotFoundError, ValueError) as e:
         return {"status": "failed", "error": f"config_error: {e}"}
 
-    # Aqui iria la logica de scraping usando los selectores de config
-    # Por ahora retornamos un resultado de ejemplo
+    if not HAS_INMO_SUITE:
+        return {"status": "failed", "error": "inmo_search not available"}
+
+    # Construir criterios de busqueda
+    criteria = inmo_search.SearchCriteria(
+        zone=postal_code,
+        portal=source,
+        seller_type="private" if only_private else None,
+        operation=search_params.get("operation", "sale"),
+        property_type=search_params.get("property_type"),
+        max_results=50
+    )
+
+    # Construir URL de busqueda
+    search_url = inmo_search.build_search_url(criteria, config)
+    if not search_url or not url_permitida(search_url, resolver):
+        return {"status": "failed", "error": "invalid_search_url"}
+
+    # Descargar pagina de resultados
+    dominio = urlparse(search_url).hostname
+    rate_limit = config.get("portal", {}).get("rate_limit_seconds", DOMAIN_DELAY)
+    _esperar_turno(dominio, rate_limit)
+
+    try:
+        codigo, html, ctype = descargar(search_url, salida)
+    except ErrorRed as e:
+        return {"status": "failed", "error": f"network: {e}", "error_code": "node_error"}
+
+    if codigo != 200:
+        return {"status": "failed", "error": f"http_{codigo}"}
+
+    # Extraer URLs de listings de la pagina de resultados
+    listing_urls = inmo_search.extract_listing_urls(html, config)
+    listings = []
+
+    for listing_url in listing_urls[:20]:  # Limitar a 20 por tarea
+        if not url_permitida(listing_url, resolver):
+            continue
+
+        _esperar_turno(dominio, rate_limit)
+
+        try:
+            codigo, listing_html, _ = descargar(listing_url, salida)
+            if codigo == 200:
+                listing = extract_listing(listing_html, listing_url, config)
+                # Filtrar por tipo de vendedor si es necesario
+                if only_private and listing.get("advertiser_type") == "agency":
+                    continue
+                listings.append(listing)
+        except ErrorRed:
+            continue
+
     return {
         "status": "completed",
-        "listings_found": 0,
-        "listings_new": 0,
-        "listings_updated": 0,
-        "listings": []
+        "listings_found": len(listing_urls),
+        "listings_scraped": len(listings),
+        "listings": listings
     }
 
 
@@ -875,18 +939,110 @@ def report_result(task_id: int, status: str, result: dict) -> dict:
 
 # --------------------------------------------------------------------------- Ejecucion de tareas
 
+def process_check_position(task: dict, salida: tuple, resolver=socket.getaddrinfo) -> dict:
+    """Verifica la posicion de un listing en los resultados de busqueda."""
+    if not HAS_INMO_SUITE:
+        return {"status": "failed", "error": "inmo_position not available"}
+
+    payload = task.get("payload", {})
+    listing_url = payload.get("listing_url")
+    source = payload.get("source")
+
+    if not listing_url:
+        return {"status": "failed", "error": "missing_listing_url"}
+
+    try:
+        config = load_source_config(source) if source else {}
+    except (FileNotFoundError, ValueError):
+        config = {}
+
+    # Usar inmo_position para verificar
+    result = inmo_position.check_position(listing_url, config)
+
+    return {
+        "status": "completed",
+        "position": result.position,
+        "total_results": result.total_results,
+        "is_first": result.is_first,
+        "percentile": result.percentile,
+        "search_url": result.search_url
+    }
+
+
+def process_ai_recommend(task: dict) -> dict:
+    """Genera recomendaciones IA para mejorar posicionamiento."""
+    if not HAS_INMO_SUITE:
+        return {"status": "failed", "error": "inmo_ai not available"}
+
+    payload = task.get("payload", {})
+    listing_data = payload.get("listing", {})
+    position = payload.get("position")
+    competitors = payload.get("competitors", [])
+
+    recommendations = inmo_ai.generate_positioning_recommendations(
+        listing_data,
+        position=position,
+        competitors=competitors
+    )
+
+    if "error" in recommendations:
+        return {"status": "failed", "error": recommendations["error"]}
+
+    return {
+        "status": "completed",
+        "recommendations": recommendations
+    }
+
+
+def process_detect_exclusivity(task: dict) -> dict:
+    """Detecta si una exclusividad esta por vencer."""
+    if not HAS_INMO_SUITE:
+        return {"status": "failed", "error": "inmo_ai not available"}
+
+    payload = task.get("payload", {})
+    listing_data = payload.get("listing", {})
+    days_on_market = payload.get("days_on_market", 0)
+    price_history = payload.get("price_history", [])
+
+    analysis = inmo_ai.detect_expiring_exclusivity(
+        listing_data,
+        days_on_market=days_on_market,
+        price_history=price_history
+    )
+
+    if "error" in analysis:
+        return {"status": "failed", "error": analysis["error"]}
+
+    return {
+        "status": "completed",
+        "analysis": analysis
+    }
+
+
 def execute_task(task: dict, salidas: Salida, resolver=socket.getaddrinfo) -> tuple:
     """Ejecuta una tarea. Retorna (status, result) o None si no se puede ejecutar."""
     task_type = task.get("task_type")
     task_id = task.get("id")
 
-    if task_type not in ("scrape_zone", "scrape_url", "match_properties", "process_images"):
+    valid_types = (
+        "scrape_zone", "scrape_url", "match_properties", "process_images",
+        "check_position", "ai_recommend", "detect_exclusivity"
+    )
+    if task_type not in valid_types:
         return "failed", {"error": f"unknown_task_type: {task_type}"}
 
     # Tareas que no requieren proxy
     if task_type == "match_properties":
         portfolio = task.get("payload", {}).get("portfolio_properties", [])
         return "completed", process_match_properties(task, portfolio)
+
+    if task_type == "ai_recommend":
+        result = process_ai_recommend(task)
+        return result.get("status", "completed"), result
+
+    if task_type == "detect_exclusivity":
+        result = process_detect_exclusivity(task)
+        return result.get("status", "completed"), result
 
     # Tareas que requieren proxy
     try:
@@ -915,6 +1071,8 @@ def _execute_with_proxy(task: dict, task_type: str, salida: tuple, resolver) -> 
             result = process_scrape_zone(task, salida, resolver)
         elif task_type == "scrape_url":
             result = process_scrape_url(task, salida, resolver)
+        elif task_type == "check_position":
+            result = process_check_position(task, salida, resolver)
         elif task_type == "process_images":
             # Procesar imagenes y calcular pHash
             result = {"status": "completed", "processed": 0}
