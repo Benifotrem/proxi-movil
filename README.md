@@ -265,99 +265,107 @@ Línea de `modems.conf`: `iphone_1 <usb> <udid> 20003 commcenter ssh_jailbreak 2
 
 ---
 
-## Real Estate Suite (`granja-hp/tools/`)
+## Real Estate Suite
 
-Conjunto de herramientas para diagnóstico, seguimiento y análisis de anuncios inmobiliarios. **No usa Playwright ni Chromium**: la captura se hace mediante fixtures HTML locales o captura externa aislada. El procesamiento es puramente offline.
+Sistema de captura y análisis de anuncios inmobiliarios de particulares. **No usa Playwright ni Chromium**: extracción offline con fixtures HTML o captura externa aislada.
 
 ### Arquitectura
 
 ```text
-Fixture HTML local ──> url_explorer.py ──> JSON diagnóstico
-         │                                        │
-         │                                        ▼
-         └────────────> pipeline_ingest.py ──> listing_tracker.py
-                        (--captured-at)              │
-                                                     ▼
-                                              SQLite DB
-                                              (snapshots, events)
-                                                     │
-                                                     ▼
-                                              export CSV/JSON
-                                              (fricción, señal vendedor)
+                     ┌─────────────────────────────────────────┐
+                     │           inmo_worker.py                │
+                     │  (Worker producción + extractores)      │
+                     │  - JsonLdExtractor                      │
+                     │  - SimpleCssExtractor                   │
+                     │  - XPath fallback (lxml)                │
+                     │  - Transforms: parse_price, parse_int   │
+                     │  - Mappings: particular→private         │
+                     └────────────────┬────────────────────────┘
+                                      │ extract_listing()
+                     ┌────────────────┼────────────────┐
+                     ▼                ▼                ▼
+              Tareas backend    pipeline_ingest.py   test_selectors.py
+              (POST /claim)     (fixtures → DB)      (validar selectores)
+                     │                │
+                     │                ▼
+                     │        listing_tracker.py
+                     │        (SQLite analytics)
+                     │                │
+                     ▼                ▼
+              Resultados       export CSV/JSON
+              al backend       (fricción, señal vendedor)
 ```
 
-### Herramientas
+### Módulos principales
 
-#### `url_explorer.py`
+#### `inmo_worker.py` (Worker de producción)
 
-Diagnóstico HTML para validar selectores de portales.
+Reclama tareas del backend, extrae datos de anuncios y reporta resultados.
 
 ```bash
-# Recomendado: analizar fixture local (no quema IPs)
-python url_explorer.py --file /path/to/page.html --pretty
-
-# Solo resumen de madurez
-python url_explorer.py --file /path/to/page.html --summary
+# Tests (38/38)
+python -m unittest tests.test_inmo_worker -v
 ```
 
-| Extracción | Descripción |
+| Componente | Descripción |
 |------------|-------------|
-| JSON-LD | Tipos: RealEstateListing, Product, Place, Residence, Apartment, House |
-| OpenGraph | `og:title`, `og:price:amount`, `og:image`, etc. |
-| Meta tags | title, description, canonical |
-| Bloqueos | Detecta patrones anti-bot: CAPTCHA, Cloudflare, DataDome, 403/429/503 |
-| JS requerido | Detecta SPAs: `__NEXT_DATA__`, `ng-app`, `data-reactroot`, ratio texto bajo |
+| `JsonLdExtractor` | Extrae bloques `<script type="application/ld+json">` |
+| `SimpleCssExtractor` | Selectores CSS: `.class`, `#id`, `[attr]`, `tag.class` |
+| XPath fallback | Con `lxml` para selectores complejos |
+| `_parse_price()` | Formato europeo: `175.000` = 175000 |
+| `_parse_int()`, `_parse_area()` | Transformaciones numéricas |
+| Mappings | `particular` → `private`, `profesional` → `agency` |
 
-Salida: `maturity.recommended_level` (enum de `_schema.json`).
+**RGPD/LOPDGDD**: `phone.enabled: false` en todos los portales.
 
-#### `listing_tracker.py`
+#### `listing_tracker.py` (Analytics)
 
 Seguimiento del ciclo de vida de anuncios con SQLite.
 
 ```bash
-# Tests (14/14 deben pasar)
+# Tests (14/14)
 python listing_tracker.py test
 
-# Ingestar snapshot manualmente
-python listing_tracker.py ingest --portal idealista --source-id 12345 \
-    --source-url "https://..." --title "Piso en centro" --price 250000
-
-# Ver historial de un anuncio
+# Ver historial
 python listing_tracker.py history --portal idealista --source-id 12345
 
-# Buscar duplicados por ubicación
+# Buscar duplicados
 python listing_tracker.py duplicates --lat 41.3851 --lng 2.1734 --radius 100
 
-# Exportar con filtros
+# Exportar
 python listing_tracker.py export --format csv --min-friction 10 --output report.csv
-python listing_tracker.py export --format json --portal idealista --output report.json
 ```
 
 | Campo | Descripción |
 |-------|-------------|
-| `friction_score` | 0-100. Mayor = más difícil de vender (días, bajadas de precio, cambios) |
-| `seller_type_signal` | `private` / `agency` / `unknown` — **heurística, no garantizada** |
-| `seller_signal_confidence` | `high` / `medium` / `low` |
-| `seller_signal_evidence` | Explicación: `advertiser_type contains 'particular'`, etc. |
+| `friction_score` | 0-100. Mayor = más difícil de vender |
+| `seller_type_signal` | `private` / `agency` / `unknown` (heurística) |
 | `status` | `active` / `withdrawn` / `republished` |
-| `action_recommendation` | Recomendación basada en fricción y tiempo en mercado |
 
-**RGPD/LOPDGDD**: Sin campo `phone`. El campo `source_url` es la referencia de contacto.
+### Herramientas CLI (`granja-hp/tools/`)
 
 #### `pipeline_ingest.py`
 
-Puente entre `url_explorer.py` y `listing_tracker.py`.
+Wrapper que usa `inmo_worker.extract_listing()` para ingestar fixtures.
 
 ```bash
-# Ingestar desde fixture con timestamp histórico
-python pipeline_ingest.py ingest --file fixture.html --portal fotocasa \
-    --source-url "https://..." --captured-at "2024-11-15T10:30:00Z"
+# Ingestar fixture
+python pipeline_ingest.py ingest --file fixture.html --portal idealista \
+    --source-url "https://..." --config ../sources/idealista.json
 
-# Procesar lote de fixtures
-python pipeline_ingest.py batch --directory ./captures/ --portal idealista
+# Lote de fixtures
+python pipeline_ingest.py batch --dir ./captures/ --portal idealista
 
-# Tests (2/2 pasan, 6 requieren bs4)
-python pipeline_ingest.py test
+# Solo analizar (sin ingestar)
+python pipeline_ingest.py analyze --file fixture.html --source-url "https://..."
+```
+
+#### `test_selectors.py`
+
+Validar selectores de un portal con salida coloreada.
+
+```bash
+python test_selectors.py idealista --file /tmp/sample.html -v
 ```
 
 ### Matriz de portales (`granja-hp/sources/`)
@@ -398,33 +406,25 @@ python pipeline_ingest.py test
 - **Señal de vendedor**: Es **heurística** basada en patrones de texto (`advertiser_type`, `advertiser_name`). No es un censo garantizado de particulares vs. agencias.
 - **Selectores**: Estado `estimated` = derivados de estructura típica, pendientes de validar con fixtures reales.
 
-### Comandos de verificación rápida
+### Verificación rápida
 
 ```bash
-# Verificar que los 14 tests pasan
+# Tests del worker (38/38)
+python -m unittest granja-hp.tests.test_inmo_worker -v
+
+# Tests del tracker (14/14)
 python granja-hp/tools/listing_tracker.py test
 
-# Verificar pipeline (2 tests, 6 requieren bs4)
-python granja-hp/tools/pipeline_ingest.py test
-
-# Comprobar RGPD en todos los portales
+# RGPD: ningún portal debe tener phone.enabled: true
 grep -r '"phone":' granja-hp/sources/*.json | grep -v '"enabled": false'
-# (no debe devolver nada)
 ```
 
 ---
 
-## Módulos en pausa / no modificables
+## Módulos externos (backend)
 
-Los siguientes módulos **no deben tocarse** sin autorización explícita:
-
-| Módulo | Ruta | Motivo |
-|--------|------|--------|
-| `inmo_worker.py` | `granja-hp/` | Captura legacy, en pausa |
-| `inmo.env` | `granja-hp/` | Configuración legacy |
-| `/etc/proxi-granja/inmo.env` | HP | Configuración desplegada |
-| Posicionamiento | Backend | Lógica de ranking externa |
-| Excel → CSV | Backend | Pipeline de importación |
-| Evaluación con IA | Backend | Scoring externo |
-
-Cualquier cambio en estos módulos requiere coordinación con el equipo de backend.
+| Módulo | Ubicación | Notas |
+|--------|-----------|-------|
+| Posicionamiento | Backend PHP | Lógica de ranking |
+| Excel → CSV | Backend PHP | Pipeline de importación |
+| Evaluación con IA | Backend PHP | Scoring externo |
