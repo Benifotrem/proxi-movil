@@ -16,12 +16,34 @@
     "notes": "Ficha validada con /tmp/anuncio.html. Busqueda marcada requires_browser por bloqueo anti-bot en curl."
   },
   "search": {
+    "base_url": "https://www.idealista.com",
+    "url_pattern": "{base}/{operation}-viviendas/{zone}/",
     "url_template": "{base_url}/{operation}-viviendas/{location}/con-precio-hasta_{max_price},precio-desde_{min_price}/",
     "url_template_postal": "{base_url}/{operation}-viviendas/{province}/con-codigo-postal_{postal_code}/",
-    "operations": {
+    "operation_map": {
       "sale": "venta",
       "rent": "alquiler"
     },
+    "property_type_map": {
+      "piso": "pisos",
+      "casa": "casas",
+      "chalet": "chalets",
+      "terreno": "terrenos"
+    },
+    "default_property_type": "viviendas",
+    "param_map": {
+      "bedrooms_min": "habitacionesMin",
+      "bedrooms_max": "habitacionesMax",
+      "price_min": "precioMin",
+      "price_max": "precioMax",
+      "area_min": "superficieMin",
+      "seller_private": "tipoVendedor"
+    },
+    "page_param": "pagina",
+    "listing_url_patterns": [
+      "href=\"(/inmueble/\\d+/)\"",
+      "href=\"(https://www\\.idealista\\.com/inmueble/\\d+/)\""
+    ],
     "pagination": {
       "param": "pagina",
       "start": 1,

@@ -36,7 +36,9 @@ sys.path.insert(0, str(GRANJA_DIR))
 # Import from inmo_worker (consolidated extraction)
 from inmo_worker import extract_listing, load_source_config, extract_source_id
 
-# Import from listing_tracker (storage/analytics)
+# Import from listing_tracker (storage/analytics) - now in granja-hp root
+import sys
+sys.path.insert(0, str(GRANJA_DIR))
 from listing_tracker import ListingSnapshot, ListingTrackerDB, DEFAULT_DB_PATH
 
 
