@@ -118,22 +118,151 @@ def clear_source_cache():
 
 # --------------------------------------------------------------------------- Extraccion HTML
 
+# Intentar importar lxml para XPath (opcional)
+try:
+    from lxml import etree
+    HAS_LXML = True
+except ImportError:
+    HAS_LXML = False
+
+
+class JsonLdExtractor(HTMLParser):
+    """Extrae bloques JSON-LD de HTML."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.jsonld_blocks = []
+        self._in_jsonld = False
+        self._buf = []
+
+    def handle_starttag(self, tag, attrs):
+        a = {k.lower(): (v or "") for k, v in attrs}
+        if tag == "script" and a.get("type", "").lower().strip() == "application/ld+json":
+            self._in_jsonld = True
+            self._buf = []
+
+    def handle_data(self, data):
+        if self._in_jsonld:
+            self._buf.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "script" and self._in_jsonld:
+            self._in_jsonld = False
+            raw = "".join(self._buf).strip()
+            if raw:
+                try:
+                    parsed = json.loads(raw)
+                    self.jsonld_blocks.append(parsed)
+                except json.JSONDecodeError:
+                    pass
+
+
+class SimpleCssExtractor(HTMLParser):
+    """Extractor CSS completo - soporta selectores simples.
+
+    Soporta: tag, .class, #id, tag.class, [attr], [attr=value]
+    NO soporta: combinadores complejos (>, +, ~, nth-child)
+    """
+
+    def __init__(self, selector: str, attribute: str = "text", max_results: int = 10):
+        super().__init__(convert_charrefs=True)
+        self.selector = selector
+        self.attribute = attribute
+        self.max_results = max_results
+        self.results = []
+        self._match_stack = []
+        self._text_buf = []
+        self._current_attrs = {}
+        self._parse_selector(selector)
+
+    def _parse_selector(self, selector: str):
+        """Parsea un selector CSS simple."""
+        self.match_tag = None
+        self.match_class = None
+        self.match_id = None
+        self.match_attr = None
+        self.match_attr_value = None
+
+        # Limpiar TODO: prefix si existe
+        selector = selector.replace("TODO: ", "").strip()
+
+        # [attr=value]
+        attr_match = re.search(r'\[([a-z-]+)(?:=["\']?([^"\'\]]+)["\']?)?\]', selector)
+        if attr_match:
+            self.match_attr = attr_match.group(1)
+            self.match_attr_value = attr_match.group(2)
+            selector = selector[:attr_match.start()] + selector[attr_match.end():]
+
+        # #id
+        id_match = re.search(r'#([a-zA-Z0-9_-]+)', selector)
+        if id_match:
+            self.match_id = id_match.group(1)
+            selector = selector[:id_match.start()] + selector[id_match.end():]
+
+        # .class (puede haber multiples)
+        class_matches = re.findall(r'\.([a-zA-Z0-9_-]+)', selector)
+        if class_matches:
+            self.match_class = class_matches
+            selector = re.sub(r'\.[a-zA-Z0-9_-]+', '', selector)
+
+        # tag
+        tag_match = re.match(r'^([a-zA-Z0-9]+)', selector.strip())
+        if tag_match:
+            self.match_tag = tag_match.group(1).lower()
+
+    def _matches(self, tag: str, attrs: dict) -> bool:
+        """Verifica si un elemento coincide con el selector."""
+        if self.match_tag and tag.lower() != self.match_tag:
+            return False
+        if self.match_id and attrs.get("id") != self.match_id:
+            return False
+        if self.match_class:
+            elem_classes = attrs.get("class", "").split()
+            if not all(c in elem_classes for c in self.match_class):
+                return False
+        if self.match_attr:
+            if self.match_attr not in attrs:
+                return False
+            if self.match_attr_value and attrs[self.match_attr] != self.match_attr_value:
+                return False
+        return True
+
+    def handle_starttag(self, tag, attrs):
+        a = {k.lower(): (v or "") for k, v in attrs}
+        if self._matches(tag, a) and len(self.results) < self.max_results:
+            self._match_stack.append(True)
+            self._text_buf = []
+            self._current_attrs = a
+        else:
+            self._match_stack.append(False)
+
+    def handle_data(self, data):
+        if self._match_stack and self._match_stack[-1]:
+            self._text_buf.append(data)
+
+    def handle_endtag(self, tag):
+        if self._match_stack:
+            was_match = self._match_stack.pop()
+            if was_match:
+                if self.attribute == "text":
+                    value = "".join(self._text_buf).strip()
+                else:
+                    value = self._current_attrs.get(self.attribute, "")
+                if value:
+                    self.results.append(value)
+
+
 class ListingExtractor(HTMLParser):
-    """Extrae datos de un listing usando selectores de la configuracion."""
+    """Extrae datos de un listing - imagenes y coordenadas de data-attributes."""
 
     def __init__(self, config: dict):
         super().__init__(convert_charrefs=True)
         self.config = config
         self.data = {}
         self.images = []
-        self._current_field = None
-        self._buf = []
-        self._in_tag = False
-        self._depth = 0
 
     def handle_starttag(self, tag, attrs):
         a = {k.lower(): (v or "") for k, v in attrs}
-        cls = a.get("class", "")
 
         # Extraer imagenes
         if tag == "img":
@@ -155,20 +284,10 @@ class ListingExtractor(HTMLParser):
             self.data["lat"] = _parse_float(a["data-lat"])
         if "data-lng" in a:
             self.data["lng"] = _parse_float(a["data-lng"])
-
-    def handle_data(self, data):
-        if self._in_tag:
-            self._buf.append(data)
-
-    def handle_endtag(self, tag):
-        if self._in_tag:
-            self._depth -= 1
-            if self._depth <= 0:
-                self._in_tag = False
-                if self._current_field:
-                    self.data[self._current_field] = "".join(self._buf).strip()
-                self._current_field = None
-                self._buf = []
+        if "data-latitude" in a:
+            self.data["lat"] = _parse_float(a["data-latitude"])
+        if "data-longitude" in a:
+            self.data["lng"] = _parse_float(a["data-longitude"])
 
 
 def _parse_float(value) -> float:
@@ -193,7 +312,7 @@ def _parse_int(value) -> int:
 
 
 def _parse_price(value) -> float:
-    """Parsea un precio."""
+    """Parsea un precio (soporta formato europeo: 175.000 = 175000)."""
     if HAS_CAPTURA:
         return captura.precio_num(value)
     if value is None:
@@ -201,10 +320,29 @@ def _parse_price(value) -> float:
     s = re.sub(r"[^\d,.]", "", str(value))
     if not s:
         return None
+
+    # Formato europeo con ambos separadores: 1.234.567,89
     if "," in s and "." in s:
-        s = s.replace(".", "").replace(",", ".") if s.rfind(",") > s.rfind(".") else s.replace(",", "")
+        if s.rfind(",") > s.rfind("."):
+            # Coma es decimal: 1.234.567,89 -> 1234567.89
+            s = s.replace(".", "").replace(",", ".")
+        else:
+            # Punto es decimal: 1,234,567.89 -> 1234567.89
+            s = s.replace(",", "")
+    # Solo coma: 175,50 o 175.000,00 -> tratar como decimal
     elif "," in s:
         s = s.replace(",", ".")
+    # Solo punto: detectar si es separador de miles (175.000 vs 175.50)
+    elif "." in s:
+        # Si hay exactamente un punto seguido de 3 digitos, es separador de miles
+        # Ej: 175.000 -> 175000, pero 175.50 -> 175.50
+        parts = s.split(".")
+        if len(parts) == 2 and len(parts[1]) == 3:
+            s = s.replace(".", "")
+        elif len(parts) > 2:
+            # Multiples puntos: 1.234.567 -> 1234567
+            s = s.replace(".", "")
+
     try:
         return float(s)
     except ValueError:
@@ -389,20 +527,269 @@ def process_scrape_url(task: dict, salida: tuple, resolver=socket.getaddrinfo) -
     }
 
 
-def extract_listing(html: str, url: str, config: dict) -> dict:
-    """Extrae datos de un listing del HTML."""
-    extractor = ListingExtractor(config)
+def _extract_jsonld(html: str) -> list:
+    """Extrae todos los bloques JSON-LD del HTML."""
+    extractor = JsonLdExtractor()
     try:
         extractor.feed(html)
+    except Exception:
+        pass
+    return extractor.jsonld_blocks
+
+
+def _extract_css(html: str, selector: str, attribute: str = "text") -> list:
+    """Extrae valores usando un selector CSS."""
+    if not selector or selector.startswith("TODO:"):
+        return []
+    extractor = SimpleCssExtractor(selector, attribute)
+    try:
+        extractor.feed(html)
+    except Exception:
+        pass
+    return extractor.results
+
+
+def _extract_xpath(html: str, xpath: str) -> list:
+    """Extrae valores usando XPath (requiere lxml)."""
+    if not HAS_LXML or not xpath or xpath.startswith("TODO:"):
+        return []
+    try:
+        tree = etree.HTML(html)
+        elements = tree.xpath(xpath)
+        results = []
+        for elem in elements:
+            if isinstance(elem, str):
+                results.append(elem.strip())
+            elif hasattr(elem, 'text') and elem.text:
+                results.append(elem.text.strip())
+            else:
+                text = etree.tostring(elem, method='text', encoding='unicode').strip()
+                if text:
+                    results.append(text)
+        return results
+    except Exception:
+        return []
+
+
+def _apply_transform(value: str, transform: str):
+    """Aplica una transformacion a un valor extraido."""
+    if not value or not transform:
+        return value
+    if transform == "parse_price":
+        return _parse_price(value)
+    elif transform == "parse_int":
+        return _parse_int(value)
+    elif transform == "parse_area":
+        return _parse_area(value)
+    elif transform == "parse_float":
+        return _parse_float(value)
+    return value
+
+
+def _apply_mapping(value: str, mapping: dict) -> str:
+    """Aplica un mapping a un valor extraido."""
+    if not value or not mapping:
+        return value
+    value_lower = str(value).lower()
+    for key, mapped in mapping.items():
+        if key.lower() in value_lower:
+            return mapped
+    return value
+
+
+def _extract_field(html: str, url: str, field_name: str, field_config: dict):
+    """Extrae un campo del HTML usando la configuracion."""
+    # Campo deshabilitado (ej: phone por RGPD)
+    if field_config.get("enabled") is False:
+        return None
+
+    # Valor por defecto
+    if "default" in field_config and not field_config.get("css") and not field_config.get("xpath"):
+        return field_config["default"]
+
+    field_type = field_config.get("type", "css")
+
+    # Regex desde URL
+    if field_type == "regex" and field_config.get("source") == "url":
+        pattern = field_config.get("pattern", "")
+        if pattern:
+            m = re.search(pattern, url)
+            if m:
+                value = m.group(1) if m.groups() else m.group(0)
+                return _apply_mapping(value, field_config.get("mapping"))
+        return None
+
+    # CSS selector
+    css = field_config.get("css", "")
+    if css and not css.startswith("TODO:"):
+        attr = field_config.get("attribute", "text")
+        results = _extract_css(html, css, attr)
+        if results:
+            value = results[0]
+            value = _apply_transform(value, field_config.get("transform"))
+            value = _apply_mapping(value, field_config.get("mapping"))
+            return value
+
+    # XPath
+    xpath = field_config.get("xpath", "")
+    if xpath and not xpath.startswith("TODO:"):
+        results = _extract_xpath(html, xpath)
+        if results:
+            value = results[0]
+            value = _apply_transform(value, field_config.get("transform"))
+            value = _apply_mapping(value, field_config.get("mapping"))
+            return value
+
+    return None
+
+
+def _extract_from_jsonld(jsonld_blocks: list, config: dict) -> dict:
+    """Extrae campos de los bloques JSON-LD."""
+    data = {}
+    jsonld_config = config.get("jsonld", {})
+    if not jsonld_config.get("enabled", True):
+        return data
+
+    expected_types = jsonld_config.get("types", ["RealEstateListing", "Product", "Residence"])
+
+    for block in jsonld_blocks:
+        if not isinstance(block, dict):
+            continue
+
+        # Verificar tipo
+        block_type = block.get("@type", "")
+        if isinstance(block_type, list):
+            types = block_type
+        else:
+            types = [block_type]
+
+        if not any(t in expected_types for t in types):
+            # Buscar en @graph
+            if "@graph" in block:
+                for item in block["@graph"]:
+                    if isinstance(item, dict):
+                        item_type = item.get("@type", "")
+                        item_types = item_type if isinstance(item_type, list) else [item_type]
+                        if any(t in expected_types for t in item_types):
+                            block = item
+                            break
+                else:
+                    continue
+            else:
+                continue
+
+        # Extraer campos
+        if "name" in block and not data.get("title"):
+            data["title"] = block["name"]
+
+        if "description" in block and not data.get("description"):
+            data["description"] = block["description"]
+
+        # Precio (directo o en offers)
+        if not data.get("price"):
+            if "price" in block:
+                data["price"] = _parse_price(block["price"])
+            elif "offers" in block:
+                offers = block["offers"]
+                if isinstance(offers, list):
+                    offers = offers[0] if offers else {}
+                if isinstance(offers, dict):
+                    if "price" in offers:
+                        data["price"] = _parse_price(offers["price"])
+                    if "priceCurrency" in offers:
+                        data["currency"] = offers["priceCurrency"]
+
+        # Direccion
+        if "address" in block and not data.get("address"):
+            addr = block["address"]
+            if isinstance(addr, dict):
+                parts = []
+                for key in ["streetAddress", "addressLocality", "addressRegion"]:
+                    if key in addr:
+                        parts.append(str(addr[key]))
+                data["address"] = ", ".join(parts) if parts else None
+            elif isinstance(addr, str):
+                data["address"] = addr
+
+        # Coordenadas
+        if "geo" in block and isinstance(block["geo"], dict):
+            geo = block["geo"]
+            if "latitude" in geo and not data.get("lat"):
+                data["lat"] = _parse_float(geo["latitude"])
+            if "longitude" in geo and not data.get("lng"):
+                data["lng"] = _parse_float(geo["longitude"])
+
+        # Superficie
+        if "floorSize" in block and not data.get("area_m2"):
+            floor = block["floorSize"]
+            if isinstance(floor, dict):
+                data["area_m2"] = _parse_float(floor.get("value"))
+            else:
+                data["area_m2"] = _parse_area(floor)
+
+        # Habitaciones
+        if "numberOfRooms" in block and not data.get("bedrooms"):
+            data["bedrooms"] = _parse_int(block["numberOfRooms"])
+
+        # Imagenes
+        if "image" in block and not data.get("jsonld_images"):
+            imgs = block["image"]
+            if isinstance(imgs, str):
+                data["jsonld_images"] = [imgs]
+            elif isinstance(imgs, list):
+                data["jsonld_images"] = [
+                    img if isinstance(img, str) else img.get("url", img.get("contentUrl"))
+                    for img in imgs if img
+                ]
+
+    return data
+
+
+def extract_listing(html: str, url: str, config: dict) -> dict:
+    """Extrae datos de un listing del HTML usando selectores y JSON-LD."""
+    # 1. Extraccion basica (imagenes, data-attributes)
+    basic_extractor = ListingExtractor(config)
+    try:
+        basic_extractor.feed(html)
     except Exception:
         pass
 
     listing = {
         "source_url": url,
         "source_id": extract_source_id(url, config),
-        **extractor.data,
-        "images": extractor.images
+        **basic_extractor.data,
+        "images": basic_extractor.images
     }
+
+    # 2. Extraccion JSON-LD
+    jsonld_blocks = _extract_jsonld(html)
+    jsonld_data = _extract_from_jsonld(jsonld_blocks, config)
+
+    # Merge JSON-LD (sin sobrescribir)
+    for key, value in jsonld_data.items():
+        if key == "jsonld_images":
+            # Anadir imagenes de JSON-LD si no hay suficientes
+            if len(listing.get("images", [])) < 5 and value:
+                listing["images"] = listing.get("images", []) + value
+        elif key not in listing or listing[key] is None:
+            listing[key] = value
+
+    # 3. Extraccion por selectores CSS/XPath
+    fields_config = config.get("listing", {}).get("fields", {})
+
+    for field_name, field_config in fields_config.items():
+        # RGPD: Saltar telefono
+        if field_name == "phone":
+            continue
+
+        # No sobrescribir si ya tenemos valor
+        if field_name in listing and listing[field_name] is not None:
+            continue
+
+        value = _extract_field(html, url, field_name, field_config)
+        if value is not None:
+            listing[field_name] = value
+
     return listing
 
 

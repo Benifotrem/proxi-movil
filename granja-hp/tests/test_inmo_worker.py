@@ -33,7 +33,21 @@ if "captura" not in sys.modules:
         "10.200." not in url and
         "192.168." not in url
     )
-    mock_captura.precio_num = lambda v: float(v) if v and str(v).replace(".", "").isdigit() else None
+    def _mock_precio_num(v):
+        """Mock que maneja formato europeo (175.000 = 175000)."""
+        if not v:
+            return None
+        s = str(v).strip().replace(" ", "").replace("€", "")
+        # Si hay punto seguido de exactamente 3 digitos, es separador de miles
+        if "." in s:
+            parts = s.split(".")
+            if len(parts) == 2 and len(parts[1]) == 3 and parts[0].isdigit() and parts[1].isdigit():
+                s = s.replace(".", "")
+        try:
+            return float(s)
+        except ValueError:
+            return None
+    mock_captura.precio_num = _mock_precio_num
     mock_captura._inventario = lambda: {"m1": {"port": 20001}, "m2": {"port": 20002}}
     mock_captura._credenciales = lambda: {"m1": ("user1", "pass1"), "m2": ("user2", "pass2")}
     mock_captura.ErrorRed = type("ErrorRed", (Exception,), {})
@@ -466,6 +480,161 @@ class TestCerrojoObligatorio(unittest.TestCase):
         source = inspect.getsource(inmo_worker.execute_task)
         self.assertIn("granja_lock.en_uso", source)
         self.assertIn("try", source)
+
+
+class TestCssExtractor(unittest.TestCase):
+    """Tests para SimpleCssExtractor."""
+
+    def test_extrae_por_clase(self):
+        html = '<div class="price">250.000 €</div>'
+        results = inmo_worker._extract_css(html, "div.price", "text")
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0], "250.000 €")
+
+    def test_extrae_por_id(self):
+        html = '<span id="titulo">Piso en centro</span>'
+        results = inmo_worker._extract_css(html, "span#titulo", "text")
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0], "Piso en centro")
+
+    def test_extrae_atributo(self):
+        html = '<a href="https://example.com" class="link">Click</a>'
+        results = inmo_worker._extract_css(html, "a.link", "href")
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0], "https://example.com")
+
+    def test_ignora_selector_todo(self):
+        html = '<div class="price">250.000 €</div>'
+        results = inmo_worker._extract_css(html, "TODO: div.price", "text")
+        self.assertEqual(results, [])
+
+
+class TestJsonLdExtractor(unittest.TestCase):
+    """Tests para extraccion JSON-LD."""
+
+    def test_extrae_jsonld_basico(self):
+        html = '''
+        <html><head>
+        <script type="application/ld+json">
+        {"@type": "RealEstateListing", "name": "Piso en Madrid", "price": 250000}
+        </script>
+        </head></html>
+        '''
+        blocks = inmo_worker._extract_jsonld(html)
+        self.assertEqual(len(blocks), 1)
+        self.assertEqual(blocks[0]["name"], "Piso en Madrid")
+        self.assertEqual(blocks[0]["price"], 250000)
+
+    def test_extrae_campos_de_jsonld(self):
+        html = '''
+        <html><head>
+        <script type="application/ld+json">
+        {
+            "@type": "RealEstateListing",
+            "name": "Atico luminoso",
+            "offers": {"price": 350000, "priceCurrency": "EUR"},
+            "geo": {"latitude": 40.4168, "longitude": -3.7038},
+            "numberOfRooms": 3
+        }
+        </script>
+        </head></html>
+        '''
+        blocks = inmo_worker._extract_jsonld(html)
+        config = {"jsonld": {"enabled": True, "types": ["RealEstateListing"]}}
+        data = inmo_worker._extract_from_jsonld(blocks, config)
+
+        self.assertEqual(data.get("title"), "Atico luminoso")
+        self.assertEqual(data.get("price"), 350000)
+        self.assertEqual(data.get("currency"), "EUR")
+        self.assertAlmostEqual(data.get("lat"), 40.4168)
+        self.assertEqual(data.get("bedrooms"), 3)
+
+
+class TestFieldMapping(unittest.TestCase):
+    """Tests para mappings de campos (particular -> private, etc.)."""
+
+    def test_mapping_particular_a_private(self):
+        mapping = {"particular": "private", "profesional": "agency"}
+        result = inmo_worker._apply_mapping("Particular", mapping)
+        self.assertEqual(result, "private")
+
+    def test_mapping_profesional_a_agency(self):
+        mapping = {"particular": "private", "profesional": "agency"}
+        result = inmo_worker._apply_mapping("Profesional", mapping)
+        self.assertEqual(result, "agency")
+
+    def test_mapping_sin_coincidencia(self):
+        mapping = {"particular": "private"}
+        result = inmo_worker._apply_mapping("Empresa X", mapping)
+        self.assertEqual(result, "Empresa X")
+
+
+class TestExtractListing(unittest.TestCase):
+    """Tests para extract_listing completo."""
+
+    def test_extrae_listing_con_selectores_css(self):
+        html = '''
+        <html>
+        <h1 class="property-title">Piso en Barcelona</h1>
+        <span class="property-price">175.000</span>
+        <span class="advertiser-type">Particular</span>
+        </html>
+        '''
+        config = {
+            "listing": {
+                "fields": {
+                    "title": {"css": "h1.property-title", "attribute": "text"},
+                    "price": {"css": "span.property-price", "attribute": "text", "transform": "parse_price"},
+                    "advertiser_type": {
+                        "css": "span.advertiser-type",
+                        "attribute": "text",
+                        "mapping": {"particular": "private", "profesional": "agency"}
+                    },
+                    "phone": {"enabled": False}
+                }
+            },
+            "jsonld": {"enabled": False}
+        }
+        listing = inmo_worker.extract_listing(html, "https://example.com/123", config)
+
+        self.assertEqual(listing["title"], "Piso en Barcelona")
+        self.assertEqual(listing["price"], 175000)
+        self.assertEqual(listing["advertiser_type"], "private")
+        self.assertNotIn("phone", listing)
+
+    def test_rgpd_no_extrae_telefono(self):
+        html = '''
+        <html>
+        <span class="phone">612345678</span>
+        </html>
+        '''
+        config = {
+            "listing": {
+                "fields": {
+                    "phone": {"css": "span.phone", "attribute": "text", "enabled": False}
+                }
+            },
+            "jsonld": {"enabled": False}
+        }
+        listing = inmo_worker.extract_listing(html, "https://example.com/123", config)
+        self.assertNotIn("phone", listing)
+
+    def test_jsonld_fallback(self):
+        html = '''
+        <html><head>
+        <script type="application/ld+json">
+        {"@type": "RealEstateListing", "name": "Casa rural", "offers": {"price": 95000}}
+        </script>
+        </head></html>
+        '''
+        config = {
+            "listing": {"fields": {}},
+            "jsonld": {"enabled": True, "types": ["RealEstateListing"]}
+        }
+        listing = inmo_worker.extract_listing(html, "https://example.com/456", config)
+
+        self.assertEqual(listing.get("title"), "Casa rural")
+        self.assertEqual(listing.get("price"), 95000)
 
 
 if __name__ == "__main__":
