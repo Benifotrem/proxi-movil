@@ -31,9 +31,33 @@ from typing import Optional, List, Dict, Any
 
 # Add parent directory for imports
 SCRIPT_DIR = Path(__file__).parent
+SOURCES_DIR = SCRIPT_DIR / "sources"
 sys.path.insert(0, str(SCRIPT_DIR))
 
-# Lazy imports to avoid circular dependency with inmo_worker
+# Source config cache (independent of inmo_worker)
+_source_cache = {}
+
+
+def load_source_config(source: str) -> dict:
+    """Load source config from sources/<source>.json."""
+    if source in _source_cache:
+        return _source_cache[source]
+
+    if not re.fullmatch(r"[a-z0-9_-]+", source):
+        raise ValueError(f"Invalid source name: {source!r}")
+
+    path = SOURCES_DIR / f"{source}.json"
+    if not path.is_file():
+        raise FileNotFoundError(f"Portal config not found: {path}")
+
+    with open(path, "r", encoding="utf-8") as f:
+        config = json.load(f)
+
+    _source_cache[source] = config
+    return config
+
+
+# Lazy worker imports for functions that need proxy/network
 _worker_module = None
 
 
@@ -46,28 +70,37 @@ def _get_worker():
     return _worker_module
 
 
-def load_source_config(source: str) -> dict:
-    """Load source config (delegated to inmo_worker)."""
-    return _get_worker().load_source_config(source)
-
-
 def url_permitida(url: str) -> bool:
-    """Check if URL is allowed (delegated to inmo_worker)."""
-    return _get_worker().url_permitida(url)
+    """Check if URL is public and allowed."""
+    try:
+        return _get_worker().url_permitida(url)
+    except Exception:
+        # Fallback: basic check
+        from urllib.parse import urlparse
+        p = urlparse(url)
+        if p.scheme not in ("http", "https"):
+            return False
+        host = (p.hostname or "").lower()
+        if host in ("localhost", "127.0.0.1") or host.startswith("10.") or host.startswith("192.168."):
+            return False
+        return True
 
 
 def descargar(url: str, salida: tuple):
-    """Download URL (delegated to inmo_worker)."""
+    """Download URL via proxy."""
     return _get_worker().descargar(url, salida)
 
 
 def _esperar_turno(domain: str):
-    """Wait for rate limit (delegated to inmo_worker)."""
-    return _get_worker()._esperar_turno(domain)
+    """Wait for rate limit."""
+    try:
+        return _get_worker()._esperar_turno(domain)
+    except Exception:
+        time.sleep(2)  # Fallback
 
 
 def extract_listing(html: str, url: str, config: dict) -> dict:
-    """Extract listing data (delegated to inmo_worker)."""
+    """Extract listing data from HTML."""
     return _get_worker().extract_listing(html, url, config)
 
 try:
